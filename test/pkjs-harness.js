@@ -1,0 +1,274 @@
+// Runs src/pkjs/index.js in Node against the real service, with mock Nextcloud + webhook servers and a
+// mocked Pebble runtime. Usage:
+//   node test/pkjs-harness.js <service-url> <token> <file.adpcm> [recording ts]
+// It checks the message sequence to the watch, the Index note, the Nextcloud upload, the signed
+// webhook (signature verified with Node's crypto) and that a repeated send does nothing twice.
+const http = require('http'), crypto = require('crypto'), fs = require('fs'), path = require('path');
+const [serviceUrl, token, adpcmFile] = process.argv.slice(2);
+const ts = Number(process.argv[5] || Math.floor(Date.now() / 1000));
+const SECRET = 'test-signing-secret';
+
+let fails = 0;
+const check = (ok, what) => { console.log((ok ? 'ok     ' : 'FEHLER ') + what); if (!ok) fails++; };
+
+// --- mock Pebble runtime
+const handlers = {}, toWatch = [], notes = [];
+const store = {};
+globalThis.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+globalThis.Pebble = {
+  addEventListener: (n, f) => { handlers[n] = f; },
+  sendAppMessage: (m, ok) => { toWatch.push(m); if (ok) ok(); },
+  invokeAction: (a) => new Promise(resolve => {      // like the Pebble app: a Promise with {ok, code, message}, no callbacks
+    if (global.__failNote) { const r = global.__failNote; global.__failNote = null; resolve(r); return; }
+    if (global.__hangNote) { global.__hangNote = false; global.__lateNote = () => { notes.push(a); resolve({ ok: true }); }; return; }
+    notes.push(a); resolve({ ok: true });
+  }),
+  openURL: () => {}
+};
+globalThis.XMLHttpRequest = class {
+  open(m, u) { this.m = m; this.u = u; this.h = {}; }
+  setRequestHeader(k, v) { this.h[k] = v; }
+  send(body) {
+    const b = body === undefined ? undefined : Buffer.from(body instanceof ArrayBuffer ? new Uint8Array(body) : body);
+    fetch(this.u, { method: this.m, headers: this.h, body: b }).then(async r => {
+      this.status = r.status; this.responseText = await r.text(); this.onload && this.onload();
+    }).catch(() => this.onerror && this.onerror());
+  }
+};
+
+// --- mock destinations
+const puts = [], hooks = [];
+const dest = http.createServer((req, res) => {
+  const chunks = [];
+  req.on('data', c => chunks.push(c));
+  req.on('end', () => {
+    const body = Buffer.concat(chunks);
+    if (req.method === 'PUT') puts.push({ url: req.url, h: req.headers, body });
+    else hooks.push({ url: req.url, h: req.headers, body });
+    res.writeHead(201); res.end();
+  });
+});
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const lastMsg = () => toWatch[toWatch.length - 1];
+async function waitFor(pred, ms, what) {
+  const t0 = Date.now();
+  while (!pred()) { if (Date.now() - t0 > ms) { check(false, 'Zeitüberschreitung: ' + what); return false; } await sleep(200); }
+  return true;
+}
+
+function sendRecording(rec) {
+  const raw = fs.readFileSync(adpcmFile), total = raw.length / 244;
+  for (let seq = 0; seq < total; seq += 4) {
+    const n = Math.min(4, total - seq);
+    handlers.appmessage({ payload: { TYPE: 1, REC: rec, SEQ: seq, TOTAL: total, TS: ts, DATA: Array.from(raw.subarray(seq * 244, (seq + n) * 244)) } });
+  }
+}
+
+(async () => {
+  await new Promise(r => dest.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${dest.address().port}`;
+  store.settings = JSON.stringify({
+    serviceUrl: serviceUrl + '/transcribe/', token, languages: ['de', 'en'], indexNote: true,   // trailing path is tolerated
+    nextcloudUrl: `${base}/s/AbCdEf123`, webhookUrl: `${base}/hook`,
+    webhookHeaderName: 'X-Widget-Token', webhookHeaderValue: 'abc', webhookSecret: SECRET, webhookAudio: true
+  });
+  const lib = require('../src/pkjs/index.js');
+
+  // helpers against Node's crypto
+  const msg = Buffer.from('v1\n123\nid\nwatch\n0\nbody');
+  check(lib.hex(lib.sha256(new Uint8Array(msg))) === crypto.createHash('sha256').update(msg).digest('hex'), 'SHA-256 = Node crypto');
+  const big = crypto.randomBytes(1000);
+  check(lib.hex(lib.hmacSha256(new Uint8Array(Buffer.from('key')), new Uint8Array(big))) ===
+        crypto.createHmac('sha256', 'key').update(big).digest('hex'), 'HMAC-SHA256 = Node crypto');
+  const longKey = crypto.randomBytes(100);
+  check(lib.hex(lib.hmacSha256(new Uint8Array(longKey), new Uint8Array(big))) ===
+        crypto.createHmac('sha256', longKey).update(big).digest('hex'), 'HMAC mit langem Schlüssel');
+
+  handlers.ready({});
+  check(toWatch.some(m => m.TYPE === 11 && m.REC === 20 && m.SEQ === 1), 'beim Start: Einstellungen an die Uhr (20 s, Schnellstart an)');
+  check(toWatch.some(m => m.TYPE === 5), 'beim Start: MSG_READY an die Uhr');
+  {
+    const nC = toWatch.length;
+    handlers.webviewclosed({ response: encodeURIComponent(JSON.stringify(Object.assign(JSON.parse(store.settings), { maxSeconds: '45', quickStart: false }))) });
+    check(toWatch.slice(nC).some(m => m.TYPE === 11 && m.REC === 45 && m.SEQ === 0), 'nach "Speichern": 45 s, Schnellstart aus an die Uhr');
+    handlers.webviewclosed({ response: encodeURIComponent(JSON.stringify(Object.assign(JSON.parse(store.settings), { maxSeconds: '9999', quickStart: true }))) });
+    check(toWatch.slice(nC).some(m => m.TYPE === 11 && m.REC === 120), 'zu großer Wert wird auf 120 s begrenzt');
+    handlers.webviewclosed({ response: encodeURIComponent(JSON.stringify(Object.assign(JSON.parse(store.settings), { maxSeconds: '', quickStart: true }))) });
+    check(toWatch.slice(nC).filter(m => m.TYPE === 11).pop().REC === 20, 'leerer Wert: Standard 20 s');
+  }
+
+  console.log('--- Aufnahme 1 (Nextcloud, Service, Index-Notiz, Webhook)');
+  sendRecording(7);
+  await waitFor(() => toWatch.some(m => m.TYPE === 2 || m.TYPE === 3), 180000, 'DONE/FAIL');
+  const types = toWatch.map(m => m.TYPE).join(',');
+  console.log('Nachrichten an die Uhr: ' + types + (lastMsg().INFO ? '  INFO=' + lastMsg().INFO : ''));
+  check(toWatch.some(m => m.TYPE === 6 && m.REC === 7), 'WAIT kam vor DONE');
+  const destMsg = toWatch.find(m => m.TYPE === 10);
+  check(destMsg && /Transkription/.test(destMsg.INFO) && /Nextcloud/.test(destMsg.INFO) && /Index/.test(destMsg.INFO) && /Webhook/.test(destMsg.INFO), 'Uhr erfährt die Ziele beim Senden: "' + (destMsg && destMsg.INFO) + '"');
+  check(toWatch.some(m => m.TYPE === 9 && /Notiz in Index/.test(m.INFO) && m.INFO.split('\n')[2]), 'Station Index enthält den Text');
+  // Each station names what the phone is doing ("Telefon lädt Audio in Nextcloud hoch…", …).
+  const stationOf = m => ['Nextcloud', 'Transkription', 'Index', 'Webhook'].find(x => m.INFO.includes(x));
+  const phases = toWatch.filter(m => m.TYPE === 9).map(stationOf);
+  console.log('Stationen an die Uhr: ' + phases.join(' > '));
+  check(toWatch.filter(m => m.TYPE === 9).every(m => /^Telefon /.test(m.INFO)), 'jede Station sagt, dass das Telefon etwas tut');
+  check(['Nextcloud', 'Transkription', 'Index', 'Webhook'].every(x => phases.includes(x)), 'Uhr erfährt Nextcloud, Transkription, Index und Webhook');
+  check(lastMsg().TYPE === 2 && lastMsg().REC === 7, 'DONE für Aufnahme 7');
+  check(notes.length === 1 && notes[0].action === 'create_note' && notes[0].args.text.length > 0, 'Index-Notiz: "' + (notes[0] && notes[0].args.text) + '"');
+  const stamp = new Date(ts * 1000), two = n => String(n).padStart(2, '0');
+  const want = `${stamp.getFullYear()}-${two(stamp.getMonth() + 1)}-${two(stamp.getDate())} ${two(stamp.getHours())}:${two(stamp.getMinutes())} \u00b7 `;
+  check(notes[0].args.text.startsWith(want), 'Notiz beginnt mit der Aufnahmezeit der Uhr: "' + want + '"');
+  check(puts.length === 1 && /\/public\.php\/dav\/files\/AbCdEf123\/rec-.*\.wav$/.test(puts[0].url), 'Nextcloud-PUT: ' + (puts[0] && puts[0].url));
+  check(puts[0] && puts[0].body.slice(0, 4).toString() === 'RIFF' && puts[0].body.slice(8, 12).toString() === 'WAVE', 'Nextcloud: gültige WAV-Datei (' + (puts[0] && puts[0].body.length) + ' Bytes)');
+  check(puts[0] && puts[0].h.authorization === 'Basic ' + Buffer.from('AbCdEf123:').toString('base64'), 'Nextcloud: Basic-Auth mit Freigabe-Token');
+  check(hooks.length === 1, 'Webhook genau einmal aufgerufen');
+  if (hooks[0]) {
+    const h = hooks[0].h, body = hooks[0].body;
+    check(h['x-index-webhook-version'] === '1' && h['x-index-trigger'] === 'watch' && h['x-widget-token'] === 'abc', 'Webhook-Header (Version, Trigger, eigener Header)');
+    const signed = Buffer.concat([Buffer.from(`v1\n${h['x-index-timestamp']}\n${h['x-index-delivery']}\nwatch\n0\n`), body]);
+    const want = crypto.createHmac('sha256', SECRET).update(signed).digest('hex');
+    check(h['x-index-signature'] === want, 'Webhook-Signatur stimmt (HMAC-SHA256)');
+    const s = body.toString('latin1');
+    check(/name="audio"; filename="[^"]+\.wav"/.test(s) && s.includes('RIFF'), 'Webhook: Teil "audio" mit WAV');
+    check(/name="transcription"\r\n\r\n[^\r]+/.test(s), 'Webhook: Teil "transcription"');
+    check(new RegExp(`name="recordedAt"\\r\\n\\r\\n${ts * 1000}\\r\\n`).test(s) && /name="client"\r\n\r\nwrist01\r\n/.test(s), 'Webhook: recordedAt (ms) und client');
+    check(Number(h['x-audio-size']) === puts[0].body.length, 'Webhook: X-Audio-Size = Größe der WAV-Datei');
+    console.log('Transkript im Webhook: ' + /name="transcription"\r\n\r\n([^\r]+)/.exec(s)[1]);
+  }
+
+  console.log('--- dieselbe Aufnahme noch einmal (Uhr hat DONE nicht bekommen)');
+  const before = [notes.length, puts.length, hooks.length], nMsg = toWatch.length;
+  sendRecording(7);
+  await waitFor(() => toWatch.length > nMsg && toWatch.slice(nMsg).some(m => m.TYPE === 2 || m.TYPE === 3), 60000, 'DONE bei Wiederholung');
+  check(toWatch[toWatch.length - 1].TYPE === 2, 'DONE ohne erneutes Transkribieren');
+  check(notes.length === before[0] && puts.length === before[1] && hooks.length === before[2], 'nichts doppelt: Notiz, Nextcloud, Webhook');
+
+  console.log('--- Uhr fragt nur nach (merkt sich, dass das Handy die Aufnahme hat), kein erneuter Upload');
+  const nAsk = toWatch.length, postsBefore = hooks.length + puts.length + notes.length;
+  handlers.appmessage({ payload: { TYPE: 7, REC: 7, TS: ts } });
+  await waitFor(() => toWatch.length > nAsk, 30000, 'Antwort auf ASK');
+  check(toWatch[toWatch.length - 1].TYPE === 2 && toWatch[toWatch.length - 1].INFO && toWatch[toWatch.length - 1].INFO.length > 0, 'ASK -> DONE mit Text: "' + toWatch[toWatch.length - 1].INFO + '"');
+  check(hooks.length + puts.length + notes.length === postsBefore, 'ASK löst keine neue Zustellung aus');
+  const nAsk2 = toWatch.length;
+  handlers.appmessage({ payload: { TYPE: 7, REC: 99, TS: ts } });
+  await waitFor(() => toWatch.length > nAsk2, 30000, 'Antwort auf ASK (unbekannt)');
+  check(toWatch[toWatch.length - 1].TYPE === 8 && toWatch[toWatch.length - 1].REC === 99, 'unbekannte Aufnahme -> NEED (Uhr sendet das Audio erneut)');
+
+  console.log('--- Index lehnt ab (Berechtigung): Uhr sieht den Fehler und den Text');
+  {
+    const tsF = ts + 4, nF = toWatch.length;
+    global.__failNote = { ok: false, code: 'PERMISSION_DENIED', message: 'wrist01 darf keine Notizen schreiben' };
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: '' }));
+    const rawF = fs.readFileSync(adpcmFile), totalF = rawF.length / 244;
+    for (let seq = 0; seq < totalF; seq += 4) {
+      const n = Math.min(4, totalF - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 20, SEQ: seq, TOTAL: totalF, TS: tsF, DATA: Array.from(rawF.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nF).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'FAIL bei abgelehntem Index');
+    const ff = toWatch.slice(nF).find(m => m.TYPE === 3);
+    check(ff && /Index: wrist01 darf keine Notizen schreiben/.test(ff.INFO) && ff.INFO.split('\n').length > 1, 'FAIL zeigt den Fehler und den Text: "' + (ff && ff.INFO.replace(/\n/g, ' | ')) + '"');
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: base + '/hook' }));
+  }
+
+  console.log('--- Pebble-App hängt bei der Index-Berechtigung: Uhr bekommt FAIL, spätere Notiz wird nicht doppelt angelegt');
+  {
+    const tsH = ts + 5, nH = toWatch.length, notesBefore = notes.length;
+    global.__hangNote = true;
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: '' }));
+    const rawH = fs.readFileSync(adpcmFile), totalH = rawH.length / 244;
+    for (let seq = 0; seq < totalH; seq += 4) {
+      const n = Math.min(4, totalH - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 21, SEQ: seq, TOTAL: totalH, TS: tsH, DATA: Array.from(rawH.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nH).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'FAIL bei hängender Index-Berechtigung');
+    const fm = toWatch.slice(nH).find(m => m.TYPE === 3);
+    check(fm && /Index antwortet nicht/.test(fm.INFO), 'Uhr bekommt FAIL: "' + (fm && fm.INFO) + '"');
+    global.__lateNote();                                   // the prompt was answered after all
+    await new Promise(r => setTimeout(r, 300));
+    check(notes.length === notesBefore + 1, 'Notiz wurde nachträglich angelegt');
+    const nR = toWatch.length;
+    handlers.appmessage({ payload: { TYPE: 7, REC: 21, TS: tsH } });
+    await waitFor(() => toWatch.length > nR, 30000, 'ASK nach späterer Notiz');
+    check(toWatch[toWatch.length - 1].TYPE === 2 && notes.length === notesBefore + 1, 'Wiederholung: DONE, keine zweite Notiz');
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: base + '/hook' }));
+  }
+
+  console.log('--- Webhook fällt aus: Uhr bekommt FAIL und behält das Audio');
+  const hookOk = dest.listeners('request')[0];
+  dest.removeAllListeners('request');
+  dest.on('request', (req, res) => {              // only the webhook (POST) is down, Nextcloud (PUT) still works
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      if (req.method === 'PUT') puts.push({ url: req.url, h: req.headers, body: Buffer.concat(chunks) });
+      res.writeHead(req.method === 'POST' ? 500 : 201); res.end();
+    });
+  });
+  const ts2 = ts + 1;
+  const raw = fs.readFileSync(adpcmFile), total = raw.length / 244, n0 = toWatch.length;
+  for (let seq = 0; seq < total; seq += 4) {
+    const n = Math.min(4, total - seq);
+    handlers.appmessage({ payload: { TYPE: 1, REC: 8, SEQ: seq, TOTAL: total, TS: ts2, DATA: Array.from(raw.subarray(seq * 244, (seq + n) * 244)) } });
+  }
+  await waitFor(() => toWatch.slice(n0).some(m => m.TYPE === 2 || m.TYPE === 3), 180000, 'FAIL bei Webhook-Fehler');
+  const last = toWatch[toWatch.length - 1];
+  check(last.TYPE === 3 && /Webhook 500/.test(last.INFO), 'FAIL mit Grund: ' + last.INFO);
+  const d = JSON.parse(store.delivered)[`${ts2}-8`];
+  check(d && d.text && d.done.audio === 1 && d.done.note === 1 && !d.done.hook, 'Text gemerkt, Audio und Notiz erledigt, Webhook offen');
+  dest.removeAllListeners('request'); dest.on('request', hookOk);
+  const nNotes = notes.length, nHooks = hooks.length, nPuts = puts.length, n1 = toWatch.length;
+  for (let seq = 0; seq < total; seq += 4) {
+    const n = Math.min(4, total - seq);
+    handlers.appmessage({ payload: { TYPE: 1, REC: 8, SEQ: seq, TOTAL: total, TS: ts2, DATA: Array.from(raw.subarray(seq * 244, (seq + n) * 244)) } });
+  }
+  await waitFor(() => toWatch.slice(n1).some(m => m.TYPE === 2 || m.TYPE === 3), 60000, 'DONE im zweiten Versuch');
+  check(toWatch[toWatch.length - 1].TYPE === 2 && notes.length === nNotes && puts.length === nPuts && hooks.length === nHooks + 1, 'zweiter Versuch: nur der Webhook wird nachgeholt (kein 2. Upload, keine 2. Notiz), DONE');
+
+  console.log('--- Index aus, kein anderes Ziel: Uhr behält die Aufnahme');
+  {
+    const saved = store.settings;
+    store.settings = JSON.stringify(Object.assign(JSON.parse(saved), { indexNote: false, nextcloudUrl: '', webhookUrl: '' }));
+    const nI = toWatch.length, rawI = fs.readFileSync(adpcmFile), totalI = rawI.length / 244, notesI = notes.length;
+    for (let seq = 0; seq < totalI; seq += 4) {
+      const n = Math.min(4, totalI - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 30, SEQ: seq, TOTAL: totalI, TS: ts + 9, DATA: Array.from(rawI.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nI).some(m => m.TYPE === 2 || m.TYPE === 3), 30000, 'FAIL ohne Ziel');
+    const fI = toWatch.slice(nI).find(m => m.TYPE === 3);
+    check(fI && /Kein Ziel/.test(fI.INFO) && notes.length === notesI, 'Index aus und kein Ziel: FAIL "' + (fI && fI.INFO) + '", keine Notiz');
+    store.settings = JSON.stringify(Object.assign(JSON.parse(saved), { indexNote: false }));   // webhook + Nextcloud remain
+    const nJ = toWatch.length, notesJ = notes.length, hooksJ = hooks.length;
+    for (let seq = 0; seq < totalI; seq += 4) {
+      const n = Math.min(4, totalI - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 31, SEQ: seq, TOTAL: totalI, TS: ts + 10, DATA: Array.from(rawI.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nJ).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'DONE mit Index aus');
+    check(toWatch[toWatch.length - 1].TYPE === 2 && notes.length === notesJ && hooks.length === hooksJ + 1, 'Index aus: keine Notiz, Webhook trotzdem einmal, DONE');
+    store.settings = saved;
+  }
+
+  console.log('--- Transkriptionsdienst aus: nur Audio an Nextcloud und Webhook');
+  store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { useService: false }));
+  const m0 = [notes.length, puts.length, hooks.length], n2 = toWatch.length, ts3 = ts + 2;
+  for (let seq = 0; seq < total; seq += 4) {
+    const n = Math.min(4, total - seq);
+    handlers.appmessage({ payload: { TYPE: 1, REC: 9, SEQ: seq, TOTAL: total, TS: ts3, DATA: Array.from(raw.subarray(seq * 244, (seq + n) * 244)) } });
+  }
+  await waitFor(() => toWatch.slice(n2).some(m => m.TYPE === 2 || m.TYPE === 3), 60000, 'DONE ohne Dienst');
+  check(toWatch.slice(n2).map(m => m.TYPE).filter(t => t !== 9 && t !== 10).join(',') === '2', 'nur DONE (kein Warten auf einen Text; Zwischenstationen und Ziele sind erlaubt)');
+  check(puts.length === m0[1] + 1 && notes.length === m0[0] && hooks.length === m0[2] + 1, 'Nextcloud + Webhook, keine Index-Notiz');
+  const hs = hooks[hooks.length - 1].body.toString('latin1');
+  check(/name="audio"/.test(hs) && !/name="transcription"/.test(hs), 'Webhook im Modus "Recording only" (Audio, kein Text)');
+  store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { nextcloudUrl: '', webhookUrl: '' }));
+  const n3 = toWatch.length;
+  for (let seq = 0; seq < total; seq += 4) {
+    const n = Math.min(4, total - seq);
+    handlers.appmessage({ payload: { TYPE: 1, REC: 10, SEQ: seq, TOTAL: total, TS: ts + 3, DATA: Array.from(raw.subarray(seq * 244, (seq + n) * 244)) } });
+  }
+  await waitFor(() => toWatch.slice(n3).some(m => m.TYPE === 2 || m.TYPE === 3), 20000, 'FAIL ohne Ziel');
+  check(toWatch[toWatch.length - 1].TYPE === 3 && /Kein Ziel/.test(toWatch[toWatch.length - 1].INFO), 'ohne Dienst und ohne Ziel: FAIL "' + toWatch[toWatch.length - 1].INFO + '" (Uhr behält das Audio)');
+
+  dest.close();
+  console.log(fails ? `\n${fails} FEHLER` : '\nalle Prüfungen ok');
+  process.exit(fails ? 1 : 0);
+})();

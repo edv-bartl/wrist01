@@ -1,0 +1,5 @@
+build/
+src/pkjs/config.js
+server/received/
+.lock-waf*
+.env

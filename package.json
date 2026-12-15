@@ -1,0 +1,67 @@
+{
+  "name": "wrist01",
+  "author": "rbartl",
+  "version": "0.1.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Wrist01",
+    "uuid": "5b0f3c2e-8f4a-4d6b-9a21-7c3e1d0a4b92",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "capabilities": [
+      "configurable"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "TYPE",
+      "REC",
+      "SEQ",
+      "TOTAL",
+      "TS",
+      "DATA",
+      "INFO"
+    ],
+    "usesPermissions": [
+      {
+        "name": "WatchMicrophone",
+        "reason": "Notizen auf der Uhr aufnehmen",
+        "required": true
+      },
+      {
+        "name": "Internet",
+        "reason": "Aufnahmen an den Transkriptionsdienst senden; Server, Nextcloud und Webhook wählst du selbst",
+        "required": true
+      },
+      {
+        "name": "LocalNetwork",
+        "reason": "Nur nötig, wenn dein eigener Server im Heimnetz läuft",
+        "required": false
+      },
+      {
+        "name": "WriteIndexNotes",
+        "reason": "Den erkannten Text als Notiz in Index ablegen",
+        "required": true
+      },
+      {
+        "name": "InvokeAction",
+        "plugin": "00000000-0000-0000-0002-000000000003",
+        "reason": "Den erkannten Text als Notiz in Index anlegen",
+        "required": true
+      }
+    ],
+    "resources": {
+      "media": []
+    }
+  }
+}
