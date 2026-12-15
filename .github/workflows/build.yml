@@ -26,7 +26,7 @@ jobs:
 
       - name: Install the Pebble tool and SDK
         run: |
-          pip install pebble-tool
+          pip install uv pebble-tool       # pebble-tool needs uv to create the SDK's virtual environment
           pebble sdk install latest
           pebble --version
 
