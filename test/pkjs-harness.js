@@ -23,6 +23,7 @@ globalThis.Pebble = {
     if (global.__hangNote) { global.__hangNote = false; global.__lateNote = () => { notes.push(a); resolve({ ok: true }); }; return; }
     notes.push(a); resolve({ ok: true });
   }),
+  insertTimelinePin: p => { if (global.__pinThrows) throw new Error('kaputt'); pins.push({ method: 'LOCAL', url: 'local:' + p.id, h: {}, body: JSON.stringify(p) }); },
   getTimelineToken: (ok, fail) => { if (global.__noTimeline) fail('denied'); else ok('emulated-dummy-token'); },   // like the Pebble app: asks for the permission
   openURL: () => {}
 };
@@ -122,9 +123,8 @@ function sendRecording(rec) {
   check(['Nextcloud', 'Transkription', 'Timeline', 'Index', 'Webhook'].every(x => phases.includes(x)), 'Uhr erfährt Nextcloud, Transkription, Timeline, Index und Webhook');
   check(lastMsg().TYPE === 2 && lastMsg().REC === 7, 'DONE für Aufnahme 7');
   check(notes.length === 1 && notes[0].action === 'create_note' && notes[0].args.text.length > 0, 'Index-Notiz: "' + (notes[0] && notes[0].args.text) + '"');
-  check(pins.length === 1 && pins[0].method === 'PUT' && pins[0].url === 'https://timeline-api.rebble.io/v1/user/pins/wrist01-' + ts + '-7', 'Timeline: genau ein PUT mit stabiler Pin-ID: ' + (pins[0] && pins[0].url));
+  check(pins.length === 1 && pins[0].method === 'LOCAL' && pins[0].url === 'local:wrist01-' + ts + '-7', 'Timeline: genau ein lokaler Pin (Pebble.insertTimelinePin) mit stabiler ID: ' + (pins[0] && pins[0].url));
   const pin = pins[0] && JSON.parse(pins[0].body);
-  check(pins[0] && pins[0].h['X-User-Token'] === 'emulated-dummy-token' && pins[0].h['Content-Type'] === 'application/json', 'Timeline: Token und Content-Type');
   check(pin && new Date(pin.time).getTime() === ts * 1000, 'Timeline: Pin-Zeit = Aufnahmezeit der Uhr (' + (pin && pin.time) + ')');
   check(pin && pin.layout.type === 'genericPin' && pin.layout.body.length > 0 && notes[0].args.text.endsWith(pin.layout.body) && pin.layout.title.length > 0, 'Timeline: genericPin mit Titel und vollem Text: "' + (pin && pin.layout.body) + '"');
   const stamp = new Date(ts * 1000), two = n => String(n).padStart(2, '0');
@@ -178,7 +178,7 @@ function sendRecording(rec) {
     }
     await waitFor(() => toWatch.slice(nF).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'FAIL bei abgelehntem Index');
     const ff = toWatch.slice(nF).find(m => m.TYPE === 3);
-    check(ff && /Index: wrist01 darf keine Notizen schreiben/.test(ff.INFO) && ff.INFO.split('\n').length > 1, 'FAIL zeigt den Fehler und den Text: "' + (ff && ff.INFO.replace(/\n/g, ' | ')) + '"');
+    check(ff && /Index: keine Berechtigung/.test(ff.INFO) && ff.INFO.split('\n').length > 1, 'FAIL zeigt den Fehler (PERMISSION_DENIED in Worten) und den Text: "' + (ff && ff.INFO.replace(/\n/g, ' | ')) + '"');
     store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: base + '/hook' }));
   }
 
@@ -273,7 +273,25 @@ function sendRecording(rec) {
     store.settings = saved;
   }
 
-  console.log('--- Timeline-Berechtigung abgelehnt: Text geht trotzdem an Index, Uhr bekommt DONE mit Hinweis');
+  console.log('--- Pin kann nicht angelegt werden (Fehler): Text geht trotzdem an Index, Uhr bekommt DONE mit Hinweis');
+  {
+    const nD = toWatch.length, pinsD = pins.length, notesD = notes.length;
+    global.__pinThrows = true;
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: '', nextcloudUrl: '' }));
+    const rawD = fs.readFileSync(adpcmFile), totalD = rawD.length / 244;
+    for (let seq = 0; seq < totalD; seq += 4) {
+      const n = Math.min(4, totalD - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 42, SEQ: seq, TOTAL: totalD, TS: ts + 22, DATA: Array.from(rawD.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nD).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'DONE bei Pin-Fehler');
+    const fe = toWatch[toWatch.length - 1];
+    check(fe.TYPE === 2 && /Timeline: kaputt/.test(fe.INFO) && pins.length === pinsD && notes.length === notesD + 1, 'Pin-Fehler: DONE mit Hinweis "' + fe.INFO.replace(/\n/g, ' | ') + '", Index-Notiz kam an');
+    global.__pinThrows = false;
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: base + '/hook', nextcloudUrl: `${base}/s/AbCdEf123` }));
+  }
+
+  console.log('--- Ältere Pebble-App ohne insertTimelinePin: Weg über Token und PUT (Timeline-Berechtigung abgelehnt)');
+  const insertPin = Pebble.insertTimelinePin; delete Pebble.insertTimelinePin;
   {
     const nD = toWatch.length, pinsD = pins.length, notesD = notes.length;
     global.__noTimeline = true;
@@ -288,8 +306,18 @@ function sendRecording(rec) {
     check(fd.TYPE === 2 && /Timeline: abgelehnt/.test(fd.INFO) && fd.INFO.split('\n').length === 2, 'DONE mit Hinweis: "' + fd.INFO.replace(/\n/g, ' | ') + '"');
     check(pins.length === pinsD && notes.length === notesD + 1, 'kein Pin, aber die Index-Notiz kam an');
     global.__noTimeline = false;
+    // token granted: the PUT reaches the (intercepted) timeline API
+    const nE = toWatch.length, pinsE = pins.length;
+    const rawE = fs.readFileSync(adpcmFile), totalE = rawE.length / 244;
+    for (let seq = 0; seq < totalE; seq += 4) {
+      const n = Math.min(4, totalE - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 43, SEQ: seq, TOTAL: totalE, TS: ts + 23, DATA: Array.from(rawE.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nE).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'DONE über den alten Weg');
+    check(pins.length === pinsE + 1 && pins[pins.length - 1].method === 'PUT' && pins[pins.length - 1].h['X-User-Token'] === 'emulated-dummy-token', 'alter Weg: PUT mit Token kommt an');
     store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: base + '/hook', nextcloudUrl: `${base}/s/AbCdEf123` }));
   }
+  Pebble.insertTimelinePin = insertPin;
 
   console.log('--- Transkriptionsdienst aus: nur Audio an Nextcloud und Webhook');
   store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { useService: false }));

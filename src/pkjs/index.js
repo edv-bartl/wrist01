@@ -470,9 +470,12 @@ function uploadAudio(st, id, ts, blocks, cb) {
 }
 
 // "2026-12-15 18:17": when the WATCH recorded it (ts = the watch's clock, epoch seconds), in the phone's time zone.
-// The Pebble app emulates the timeline web API for its apps: a PUT of a pin to timeline-api.rebble.io never leaves the
-// phone, the app puts the pin into the watch's timeline. The user token comes from Pebble.getTimelineToken(), which also
-// asks for the "Timeline" permission (and waits for the answer). The pin id is stable per recording, so a retry replaces it.
+// Local pins (https://developer.repebble.com/guides/pebble-timeline/timeline-local-pins/): Pebble.insertTimelinePin(pin)
+// puts the pin into the watch's timeline, no token or appstore listing needed, so a sideloaded app can use it. The pin id
+// is stable per recording and inserting an existing id updates the pin, so a retry never creates a second one. It gives no
+// answer back (a refused "Timeline" permission cannot be seen). Only Pebble apps before 2.0 lack it: for those the old
+// timeline web API is still emulated, a PUT to timeline-api.rebble.io never leaves the phone; its token comes from
+// Pebble.getTimelineToken(), which also asks for the permission and fails for sideloaded apps.
 var TIMELINE_API = 'https://timeline-api.rebble.io/v1/user/pins/';
 function timelinePin(id, ts, text) {
   var body = String(text || '').replace(/\s+/g, ' ').trim();
@@ -484,6 +487,11 @@ function timelinePin(id, ts, text) {
   };
 }
 function putPin(id, ts, text, cb) {
+  if (typeof Pebble.insertTimelinePin === 'function') {
+    try { Pebble.insertTimelinePin(timelinePin(id, ts, text)); cb(null); }
+    catch (err) { cb('Timeline: ' + String((err && err.message) || err).slice(0, 60)); }
+    return;
+  }
   if (typeof Pebble.getTimelineToken !== 'function') { cb('Timeline: gibt es in dieser Pebble-App nicht'); return; }
   var answered = false;
   function once(err) { if (!answered) { answered = true; clearTimeout(timer); cb(err); } }
@@ -512,13 +520,24 @@ function noteStamp(ts) {
 
 // Pebble.invokeAction returns a Promise that resolves to {ok, code, message} (it takes no callbacks). The callbacks are
 // passed as well for Pebble apps that expect them; whichever answers first counts.
+// Error codes of Pebble.invokeAction (https://developer.repebble.com/guides/plugins/preview/), in words the watch can show.
+var ACTION_ERRORS = {
+  PERMISSION_DENIED: 'keine Berechtigung (Pebble-App, Wrist01)',
+  TIMEOUT: 'keine Antwort (Berechtigung offen?)',
+  PLUGIN_UNAVAILABLE: 'Notizen-Plugin nicht verf\u00fcgbar',
+  RATE_LIMITED: 'zu viele Anfragen',
+  INVALID_ARGS: 'Anfrage ung\u00fcltig',
+  INVALID_REQUEST: 'Anfrage ung\u00fcltig'
+};
+function actionError(r) { return ACTION_ERRORS[r && r.code] || (r && (r.message || r.code)) || 'abgelehnt'; }
+
 function writeNote(text, cb) {
   if (typeof Pebble.invokeAction !== 'function') { cb('Index: gibt es in dieser Pebble-App nicht'); return; }
   var answered = false;
   function once(err) { if (!answered) { answered = true; cb(err); } }
   function verdict(r) {
     console.log('create_note: ' + JSON.stringify(r));
-    if (r && r.ok === false) return once('Index: ' + String(r.message || r.code || 'abgelehnt').slice(0, 90));
+    if (r && r.ok === false) return once('Index: ' + String(actionError(r)).slice(0, 90));
     once(null);
   }
   function problem(e) {
@@ -526,7 +545,8 @@ function writeNote(text, cb) {
     once('Index: ' + String((e && (e.message || e.code)) || e || 'Fehler').slice(0, 90));
   }
   try {
-    var p = Pebble.invokeAction({ plugin: NOTES_PLUGIN, action: 'create_note', args: { text: text } }, verdict, problem);
+    // timeoutMs: how long the Pebble app waits for the plugin (default 15 s; a permission prompt can take longer)
+    var p = Pebble.invokeAction({ plugin: NOTES_PLUGIN, action: 'create_note', args: { text: text }, timeoutMs: 30000 }, verdict, problem);
     if (p && typeof p.then === 'function') p.then(verdict, problem);
   } catch (err) { problem(err); }
 }
