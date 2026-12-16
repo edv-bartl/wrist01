@@ -3,6 +3,9 @@
 Offline voice notes for Pebble watches. Wrist01 records speech **on the watch itself**, so it keeps working when the
 phone is out of reach or Bluetooth is unreliable. The audio stays on the watch until the text has been delivered.
 
+It is inspired by the Pebble Index 01 ring: say a thought and it ends up as a note, but recorded on your watch
+instead of a ring.
+
 Wrist01 is an independent app. It is not made by, endorsed by or affiliated with Core Devices or Pebble.
 
 ## How it works
@@ -12,6 +15,7 @@ Wrist01 is an independent app. It is not made by, endorsed by or affiliated with
    A Pebble app cannot send in the background: the phone-side script only runs while the app is open on the watch.
 3. The phone side (`src/pkjs/index.js`, runs inside the Pebble app) delivers it, every destination is optional:
    - **Transcription service** ([wrist01-transcriptor](https://github.com/edv-bartl/wrist01-transcriptor), or your own),
+   - **Timeline pin** on the watch, at the time of the recording,
    - **Index note** (Pebble app, "Notes to self"; third-party apps cannot create feed entries),
    - **Nextcloud** file drop (the audio as WAV),
    - **Webhook** in the format of Index's own webhook (optionally HMAC-signed).
