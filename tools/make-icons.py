@@ -6,12 +6,12 @@
 Writes
   resources/images/menu-icon-25x25.png      25x25   app menu icon, colour platforms (emery, gabbro)
   resources/images/menu-icon-25x25~bw.png   25x25   app menu icon, black-and-white platforms (flint)
-  store/icon-80x80.png                      80x80   Pebble appstore: Small Icon
+  store/icon-48x48.png                      48x48   Pebble appstore: Small Icon
   store/icon-144x144.png                    144x144 Pebble appstore: Large Icon
   store/banner-720x320.png                  720x320 Pebble appstore: Banner Image (optional, one per platform)
 
 The menu icon is drawn pixel by pixel on the 25x25 grid (it is shown that small). The store images show the same
-microphone larger: drawn with rectangles and discs on a small grid (40, 48 or 180x80 pixels, no anti-aliasing) and
+microphone larger: drawn with rectangles and discs on a small grid (48x48 or 180x80 pixels, no anti-aliasing) and
 scaled up by a whole number, so the pixels stay square and sharp.
 """
 import os
@@ -157,6 +157,6 @@ def save(img, rel):
 if __name__ == "__main__":
     save(menu_icon(False), "resources/images/menu-icon-25x25.png")
     save(menu_icon(True), "resources/images/menu-icon-25x25~bw.png")
-    save(square_icon(80, 40), "store/icon-80x80.png")
+    save(square_icon(48, 48), "store/icon-48x48.png")
     save(square_icon(144, 48), "store/icon-144x144.png")
     save(banner(), "store/banner-720x320.png")
