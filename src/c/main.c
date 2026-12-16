@@ -709,10 +709,7 @@ static void window_load(Window *w) {
   s_title_layer = make_text(root, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), GTextAlignmentCenter);
   s_status_layer = make_text(root, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), GTextAlignmentCenter);
   s_info_layer = make_text(root, fonts_get_system_font(FONT_KEY_GOTHIC_18), GTextAlignmentCenter);
-  // Which build is this? Day of the month and time of the build ("Wrist01 15. 18:40"), taken from the compiler.
-  static char s_title[24];
-  snprintf(s_title, sizeof(s_title), "Wrist01 %.2s. %.5s", __DATE__ + 4, __TIME__);
-  text_layer_set_text(s_title_layer, s_title);
+  text_layer_set_text(s_title_layer, "Wrist01");
   layout();
   strcpy(s_status, "SELECT: Aufnahme\nUP: senden");
   ui_refresh();
