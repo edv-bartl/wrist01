@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the Wrist01 icons: a head (silhouette) speaking into a watch whose screen shows a KITT-style voice bar.
+"""Draws the Wrist01 icons: a cassette worn as a watch, with a KITT-style voice bar on its label.
 
   python3 tools/make-icons.py            # needs Pillow (pip install pillow)
 
@@ -10,9 +10,9 @@ Writes
   store/icon-144x144.png                    144x144 Pebble appstore: Large Icon
   store/banner-720x320.png                  720x320 Pebble appstore: Banner Image (optional, one per platform)
 
-The menu icon is a plain glyph like the other Pebble menu icons (a watch with sound waves, drawn pixel by pixel on a
-25x25 grid, it is shown that small). The store images show the full scene: it is drawn with polygons on a small grid
-(40, 48 or 180x80 pixels, no anti-aliasing) and scaled up by a whole number, so the pixels stay square and sharp.
+The menu icon is drawn pixel by pixel on the 25x25 grid (it is shown that small). The store images show the same
+cassette watch larger: drawn with rectangles and discs on a small grid (40, 48 or 180x80 pixels, no anti-aliasing) and
+scaled up by a whole number, so the pixels stay square and sharp.
 """
 import os
 from PIL import Image, ImageDraw
@@ -26,87 +26,84 @@ GRAY, SILVER, NAVY, SKY = (85, 85, 85), (170, 170, 170), (0, 0, 85), (85, 170, 2
 
 
 # ----------------------------------------------------------------------------------------------- menu icon ---------
-BARS25 = [(8, 2), (10, 4), (12, 6), (14, 3), (16, 1)]        # x and half height of the five voice bars
-WAVES25 = [[(2, 8), (1, 9), (1, 10), (1, 11), (1, 12), (1, 13), (1, 14), (1, 15), (2, 16)],     # left, outer
-           [(3, 10), (3, 11), (3, 12), (3, 13), (3, 14)]]                                       # left, inner
+# A cassette worn as a watch: strap pieces left and right, label with a red KITT voice bar, two reels.
+REEL = ["WWW", "WWWWW", "WW.WW", "WWWWW", "WWW"]                 # a reel: white disc with a dark hub (rows centred)
 
 
 def menu_icon(bw):
-    """A watch seen from the front with sound waves on both sides, 25x25, transparent background."""
+    """The cassette watch, 25x25, transparent background."""
     img = Image.new("RGBA", (25, 25), (0, 0, 0, 0))
     px = img.load()
-    case, strap = (BLACK, BLACK) if bw else (GRAY, GRAY)
-    screen = WHITE if bw else BLACK
-    bar, hot = (BLACK, BLACK) if bw else (RED, AMBER)
-    wave = BLACK if bw else ORANGE
+    body, label, bar, strap = (BLACK, WHITE, BLACK, BLACK) if bw else (GRAY, AMBER, RED, GRAY)
+    window, reel = BLACK, WHITE
 
     def fill(x0, y0, x1, y1, c):
         for y in range(y0, y1 + 1):
             for x in range(x0, x1 + 1):
                 px[x, y] = c + (255,)
 
-    fill(8, 0, 16, 3, strap)                                   # strap above and below the case
-    fill(8, 21, 16, 24, strap)
-    fill(5, 4, 19, 20, case)                                   # case with rounded corners
-    for x, y in ((5, 4), (19, 4), (5, 20), (19, 20)):
+    fill(0, 8, 2, 16, strap)                                   # strap pieces
+    fill(22, 8, 24, 16, strap)
+    fill(3, 4, 21, 20, body)                                   # cassette body with rounded corners
+    for x, y in ((3, 4), (21, 4), (3, 20), (21, 20)):
         px[x, y] = (0, 0, 0, 0)
-    fill(7, 6, 17, 18, screen)                                 # screen
-    for x, half in BARS25:                                     # voice bar: columns growing from the middle line
-        fill(x, 12 - half, x, 12 + half, bar)
-        px[x, 12] = hot + (255,)
-    for w in WAVES25:                                          # the same waves mirrored on the right
-        for x, y in w:
-            px[x, y] = wave + (255,)
-            px[24 - x, y] = wave + (255,)
+    fill(5, 5, 19, 11, label)                                  # label
+    for x, half in ((8, 0), (10, 1), (12, 2), (14, 1), (16, 0)):   # voice bar on the label, growing from the middle
+        fill(x, 8 - half, x, 8 + half, bar)
+    fill(5, 13, 19, 19, window)                                # window with the reels
+    for cx in (8, 16):
+        for r, row in enumerate(REEL):
+            for c, ch in enumerate(row):
+                if ch == "W":
+                    px[cx - len(row) // 2 + c, 14 + r] = reel + (255,)
+    fill(11, 16, 13, 16, SILVER if not bw else WHITE)          # the tape between the reels
     return img
 
 
 # ----------------------------------------------------------------------------------------------- the scene ---------
-# The scene is described on a grid 96 units wide and 80 high; scene() draws it scaled by s with an offset.
-BUST = [(3, 31), (8, 19), (15, 11), (24, 8), (31, 10), (35, 15), (35, 25), (34, 28), (38, 34), (40, 39), (37, 41),
-        (38, 44), (38, 52), (36, 54), (35, 59), (31, 61), (27, 61), (27, 66), (34, 68), (42, 74), (44, 80), (4, 80),
-        (6, 68), (14, 64), (14, 56), (10, 50), (4, 46)]
-MOUTH = [(39, 45), (34, 47), (39, 49)]                         # the open mouth, cut into the face
-EYE = (30, 26, 31, 27)
-
-
+# The cassette watch is described in units, 60 wide and 44 high; scene() draws it scaled by s with an offset.
 def scene(d, s, ox, oy, bg):
-    """Head, sound waves, watch with the voice bar. s: pixels per unit, (ox, oy): offset in pixels."""
+    """Cassette watch with a red KITT voice bar on its label. s: pixels per unit, (ox, oy): offset in pixels."""
     def P(x, y):
         return (round(x * s + ox), round(y * s + oy))
 
-    def rect(x0, y0, x1, y1, fill):                            # inclusive corners in units
-        a, b = P(x0, y0), P(x1 + 1, y1 + 1)
-        d.rectangle([a[0], a[1], max(a[0], b[0] - 1), max(a[1], b[1] - 1)], fill=fill)
+    def rect(x0, y0, x1, y1, fill, r=0):
+        a, b = P(x0, y0), P(x1, y1)
+        box = [a[0], a[1], max(a[0], b[0] - 1), max(a[1], b[1] - 1)]
+        if r:
+            d.rounded_rectangle(box, radius=max(1, round(r * s)), fill=fill)
+        else:
+            d.rectangle(box, fill=fill)
 
-    d.polygon([P(x, y) for x, y in BUST], fill=SKY)
-    d.polygon([P(x, y) for x, y in MOUTH], fill=bg)
-    rect(*EYE, fill=bg)
-    w = max(1, round(2 * s))
-    for r, colour in ((9, AMBER), (15, ORANGE), (21, RED)):    # sound from the mouth to the watch
-        a, b = P(40 - r, 47 - r), P(40 + r, 47 + r)
-        d.arc([a[0], a[1], b[0], b[1]], -38, 38, fill=colour, width=w)
-    rect(73, -2, 85, 14, GRAY)                                 # straps
-    rect(73, 66, 85, 82, GRAY)
-    a, b = P(66, 12), P(93, 69)
-    d.rounded_rectangle([a[0], a[1], b[0] - 1, b[1] - 1], radius=max(1, round(5 * s)), fill=SILVER)   # case
-    a, b = P(69, 16), P(90, 65)
-    d.rounded_rectangle([a[0], a[1], b[0] - 1, b[1] - 1], radius=max(0, round(2 * s)), fill=BLACK)   # screen
-    for x, half in ((71, 9), (75, 19), (79, 14), (83, 21), (87, 6)):
-        rect(x, 40 - half, x + 1, 40 + half, RED)
-        rect(x, 39, x + 1, 40, AMBER)
+    def disc(cx, cy, r, fill):
+        a, b = P(cx - r, cy - r), P(cx + r, cy + r)
+        d.ellipse([a[0], a[1], b[0] - 1, b[1] - 1], fill=fill)
+
+    rect(0, 14, 9, 31, GRAY, 2)                                # the strap, left and right
+    rect(51, 14, 60, 31, GRAY, 2)
+    rect(5, 2, 55, 43, AMBER, 4)                               # cassette body
+    rect(10, 6, 50, 21, WHITE, 2)                              # label
+    for x, half in ((22, 3), (26, 6), (30, 4), (34, 7), (38, 2)):      # KITT voice bar on the label
+        rect(x, 13.5 - half, x + 2, 13.5 + half + 1, RED)
+        rect(x, 13, x + 2, 14.5, AMBER)
+    disc(14.5, 10, 1.8, RED)                                   # record dot
+    rect(13, 25, 47, 39, BLACK, 5)                             # window with the two reels
+    for cx in (22, 38):
+        disc(cx, 32, 5.5, WHITE)
+        disc(cx, 32, 2.6, BLACK)
+        disc(cx, 32, 0.9, WHITE)
+    rect(26, 33, 34, 34, GRAY)                                 # the tape between the reels
 
 
 def square_icon(size, grid):
     """The scene on a navy square; drawn on a grid x grid pixel canvas and scaled up by size / grid."""
     img = Image.new("RGB", (grid, grid), NAVY)
     d = ImageDraw.Draw(img)
-    s = grid / 100.0                                           # a little margin around the 96-unit scene
-    scene(d, s, (grid - 96 * s) / 2, (grid - 80 * s) / 2, NAVY)
+    s = grid * 0.9 / 60.0                                      # a margin of 5 percent on each side
+    scene(d, s, (grid - 60 * s) / 2, (grid - 44 * s) / 2, NAVY)
     return img.resize((size, size), Image.NEAREST).convert("RGBA")
 
 
-# ----------------------------------------------------------------------------------------------- the banner --------
 # pixel fonts for the banner (only the letters it needs): 5x7 for the title, 3x5 for the tagline
 FONT5 = {
     "W": ["X...X", "X...X", "X...X", "X.X.X", "X.X.X", "XX.XX", "X...X"],
@@ -142,7 +139,7 @@ def banner():
     """720 x 320: the scene on a 180 x 80 grid (four times the detail of the menu icon), scaled up by 4."""
     img = Image.new("RGB", (180, 80), NAVY)
     d = ImageDraw.Draw(img)
-    scene(d, 1.0, 0, 0, NAVY)
+    scene(d, 1.5, 4, 7, NAVY)
     text(d, "WRIST01", 100, 12, FONT5, 2, WHITE)
     for i in range(12):                                         # KITT scanner: the bright spot with a fading tail
         c = (ORANGE, RED, RED, DARKRED, DARKRED)[abs(i - 7)] if abs(i - 7) < 5 else DARKRED
