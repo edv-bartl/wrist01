@@ -218,6 +218,7 @@ function loadSettings() {
     languages: s.languages || [],
     indexNote: s.indexNote !== false,                 // default on
     noteTime: s.noteTime !== false,                   // default on
+    timeline: s.timeline !== false,                   // default on: the text also goes into the watch's timeline
     nextcloudUrl: s.nextcloudUrl || '',
     webhookUrl: s.webhookUrl || '',
     webhookHeaderName: s.webhookHeaderName || '',
@@ -257,6 +258,9 @@ function settingsPage(s) {
     field('url', 'Dienst', s.serviceUrl, 'url', 'Standard: ' + DEFAULT_SERVICE + ' \u2013 oder dein eigener Server mit derselben Schnittstelle.') +
     field('tok', 'Token', s.token, 'text', 'Beim Standarddienst: im Browser auf <i>' + DEFAULT_SERVICE + '/setup</i> holen. Bei einem eigenen Server nur, wenn er einen verlangt.') +
     '<p><b>Sprachen</b><small>Eine = fest. Mehrere = die wahrscheinlichste davon. Keine = automatisch (bei kurzen Notizen unsicher).</small>' + langs + '</p>' +
+    '<h3>Timeline</h3>' +
+    '<label><input type="checkbox" id="tl"' + (s.timeline ? ' checked' : '') + '> Text in die Timeline der Uhr legen</label>' +
+    '<small>Ein Eintrag zur Aufnahmezeit, den du auf der Uhr in der Timeline liest, ohne die Pebble-App zu \u00f6ffnen. Braucht die Berechtigung \u201eTimeline\u201c; wird sie abgelehnt, geht der Text trotzdem an die anderen Ziele.</small>' +
     '<h3>Index</h3>' +
     '<label><input type="checkbox" id="note"' + (s.indexNote ? ' checked' : '') + '> An Index senden</label>' +
     '<small>Legt den Text als Notiz in \u201eNotes to self\u201c ab. Aus = nichts geht an Index (dann ist Nextcloud oder der Webhook das Ziel).</small>' +
@@ -277,7 +281,7 @@ function settingsPage(s) {
     '["whv","whs"].forEach(function(i){document.getElementById(i).type=t})};' +
     'document.getElementById("save").onclick=function(){' +
     'var l=[].map.call(document.querySelectorAll("input[name=lang]:checked"),function(e){return e.value});' +
-    'var r={useService:document.getElementById("use").checked,serviceUrl:v("url").replace(/\\/+$/,""),token:v("tok"),languages:l,indexNote:document.getElementById("note").checked,noteTime:document.getElementById("ntime").checked,' +
+    'var r={useService:document.getElementById("use").checked,serviceUrl:v("url").replace(/\\/+$/,""),token:v("tok"),languages:l,indexNote:document.getElementById("note").checked,noteTime:document.getElementById("ntime").checked,timeline:document.getElementById("tl").checked,' +
     'nextcloudUrl:v("nc"),webhookUrl:v("wh"),webhookHeaderName:v("whn"),webhookHeaderValue:v("whv"),webhookSecret:v("whs"),' +
     'webhookAudio:document.getElementById("wha").checked,maxSeconds:v("max"),quickStart:document.getElementById("quick").checked};' +
     'location.href="pebblejs://close#"+encodeURIComponent(JSON.stringify(r));};</script></body></html>';
@@ -295,7 +299,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
       useService: r.useService !== false,
       serviceUrl: normalizeServiceUrl(r.serviceUrl), token: String(r.token || '').trim(),
       languages: (r.languages || []).filter(function (c) { return /^[a-z]{2,3}$/.test(c); }).slice(0, 5),
-      indexNote: r.indexNote !== false, noteTime: r.noteTime !== false, nextcloudUrl: String(r.nextcloudUrl || ''),
+      indexNote: r.indexNote !== false, noteTime: r.noteTime !== false, timeline: r.timeline !== false, nextcloudUrl: String(r.nextcloudUrl || ''),
       webhookUrl: String(r.webhookUrl || ''), webhookHeaderName: String(r.webhookHeaderName || ''),
       webhookHeaderValue: String(r.webhookHeaderValue || ''), webhookSecret: String(r.webhookSecret || ''),
       webhookAudio: r.webhookAudio !== false,
@@ -358,6 +362,7 @@ function phase0(rec) {
   var st = loadSettings(), useService = st.useService && !!st.serviceUrl, to = [];
   if (useService) to.push('Transkription');
   if (st.nextcloudUrl) to.push('Nextcloud');
+  if (useService && st.timeline) to.push('Timeline');
   if (useService && st.indexNote) to.push('Index');
   if (st.webhookUrl) to.push('Webhook');
   sendToWatch({ TYPE: MSG_DEST, REC: rec, INFO: ('Danach vom Telefon an:\n' + (to.join(' + ') || 'nichts eingestellt')).slice(0, 90) });
@@ -465,6 +470,40 @@ function uploadAudio(st, id, ts, blocks, cb) {
 }
 
 // "2026-12-15 18:17": when the WATCH recorded it (ts = the watch's clock, epoch seconds), in the phone's time zone.
+// The Pebble app emulates the timeline web API for its apps: a PUT of a pin to timeline-api.rebble.io never leaves the
+// phone, the app puts the pin into the watch's timeline. The user token comes from Pebble.getTimelineToken(), which also
+// asks for the "Timeline" permission (and waits for the answer). The pin id is stable per recording, so a retry replaces it.
+var TIMELINE_API = 'https://timeline-api.rebble.io/v1/user/pins/';
+function timelinePin(id, ts, text) {
+  var body = String(text || '').replace(/\s+/g, ' ').trim();
+  var title = body.length > 40 ? body.slice(0, 39) + '\u2026' : body;
+  return {
+    id: 'wrist01-' + id,
+    time: new Date((ts > 1000000000 ? ts * 1000 : Date.now())).toISOString(),
+    layout: { type: 'genericPin', title: title, subtitle: 'Wrist01', body: body.slice(0, 500), tinyIcon: 'system://images/AUDIO_CASSETTE' }
+  };
+}
+function putPin(id, ts, text, cb) {
+  if (typeof Pebble.getTimelineToken !== 'function') { cb('Timeline: gibt es in dieser Pebble-App nicht'); return; }
+  var answered = false;
+  function once(err) { if (!answered) { answered = true; clearTimeout(timer); cb(err); } }
+  var timer = setTimeout(function () { once('Timeline antwortet nicht (Berechtigung?)'); }, NOTE_TIMEOUT_MS);
+  try {
+    Pebble.getTimelineToken(function (token) {
+      var pin = timelinePin(id, ts, text);
+      http('PUT', TIMELINE_API + encodeURIComponent(pin.id), { 'Content-Type': 'application/json', 'X-User-Token': token },
+           JSON.stringify(pin), 15000, function (err, status) {
+        console.log('timeline pin ' + pin.id + ': ' + (err || status));
+        if (err) return once('Timeline: ' + err);
+        once(status >= 200 && status < 300 ? null : 'Timeline: HTTP ' + status);
+      });
+    }, function (e) {
+      console.log('timeline token failed: ' + JSON.stringify(e));
+      once('Timeline: abgelehnt');
+    });
+  } catch (err) { once('Timeline: ' + String((err && err.message) || err).slice(0, 60)); }
+}
+
 function noteStamp(ts) {
   var d = new Date(ts * 1000);
   function two(n) { return (n < 10 ? '0' : '') + n; }
@@ -546,7 +585,13 @@ function shortText(t) {
 }
 
 function deliver(st, id, ts, d, blocks, rec, textless) {
-  var steps = [];
+  var steps = [], warn = '';
+  // The timeline pin is a bonus: if it fails (permission refused, old Pebble app) the other targets still get the text,
+  // and the watch is told in the end instead of holding the recording back forever.
+  if (d.text && st.timeline && !d.done.pin) steps.push(['pin', function (cb) {
+    phase(rec, 'Telefon legt Text\nin die Timeline…\n' + shortText(d.text));
+    putPin(id, ts, d.text, function (err) { if (err) { warn = err; console.log('timeline skipped: ' + err); } cb(null); });
+  }]);
   if (d.text && st.indexNote && !d.done.note) steps.push(['note', function (cb) {
     phase(rec, 'Telefon schreibt\nNotiz in Index…\n' + shortText(d.text));
     // Index stamps a note with the moment it is created, i.e. when the text came back. The watch knows when it was recorded.
@@ -572,7 +617,7 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
   (function next(i) {
     if (i >= steps.length) {
       delete processing[id];
-      sendToWatch({ TYPE: MSG_DONE, REC: rec, INFO: shortText(d.text) });
+      sendToWatch({ TYPE: MSG_DONE, REC: rec, INFO: shortText(d.text) + (warn ? '\n(' + warn + ')' : '') });
       console.log('recording ' + id + ' delivered');
       return;
     }
@@ -592,9 +637,9 @@ function processRecording(rec, ts, blocks) {
   var useService = st.useService && !!st.serviceUrl;
   // The watch deletes a recording once it is delivered, so something has to receive it: the text (Index, webhook)
   // or the audio itself (Nextcloud, webhook with audio). Otherwise it would be thrown away.
-  var textTarget = useService && (st.indexNote || !!st.webhookUrl);          // where a text can go
+  var textTarget = useService && (st.timeline || st.indexNote || !!st.webhookUrl);          // where a text can go
   var audioTarget = !!st.nextcloudUrl || (!!st.webhookUrl && st.webhookAudio);   // where the audio can go
-  if (!textTarget && !audioTarget) { fail(rec, 'Kein Ziel eingestellt (Index, Nextcloud oder Webhook)'); return; }
+  if (!textTarget && !audioTarget) { fail(rec, 'Kein Ziel eingestellt (Timeline, Index, Nextcloud oder Webhook)'); return; }
   processing[id] = true;
   if (useService) sendToWatch({ TYPE: MSG_WAIT, REC: rec });   // the phone has the whole recording: the watch just waits for the text
   var d = getDelivered(id);

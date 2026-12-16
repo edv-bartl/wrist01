@@ -12,7 +12,7 @@ let fails = 0;
 const check = (ok, what) => { console.log((ok ? 'ok     ' : 'FEHLER ') + what); if (!ok) fails++; };
 
 // --- mock Pebble runtime
-const handlers = {}, toWatch = [], notes = [];
+const handlers = {}, toWatch = [], notes = [], pins = [];
 const store = {};
 globalThis.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
 globalThis.Pebble = {
@@ -23,12 +23,17 @@ globalThis.Pebble = {
     if (global.__hangNote) { global.__hangNote = false; global.__lateNote = () => { notes.push(a); resolve({ ok: true }); }; return; }
     notes.push(a); resolve({ ok: true });
   }),
+  getTimelineToken: (ok, fail) => { if (global.__noTimeline) fail('denied'); else ok('emulated-dummy-token'); },   // like the Pebble app: asks for the permission
   openURL: () => {}
 };
 globalThis.XMLHttpRequest = class {
   open(m, u) { this.m = m; this.u = u; this.h = {}; }
   setRequestHeader(k, v) { this.h[k] = v; }
   send(body) {
+    if (/timeline-api\.rebble\.io/.test(this.u)) {       // the Pebble app intercepts this and never lets it leave the phone
+      pins.push({ method: this.m, url: this.u, h: this.h, body: String(body) });
+      this.status = 200; this.responseText = ''; setTimeout(() => this.onload && this.onload(), 5); return;
+    }
     const b = body === undefined ? undefined : Buffer.from(body instanceof ArrayBuffer ? new Uint8Array(body) : body);
     fetch(this.u, { method: this.m, headers: this.h, body: b }).then(async r => {
       this.status = r.status; this.responseText = await r.text(); this.onload && this.onload();
@@ -107,14 +112,21 @@ function sendRecording(rec) {
   const destMsg = toWatch.find(m => m.TYPE === 10);
   check(destMsg && /Transkription/.test(destMsg.INFO) && /Nextcloud/.test(destMsg.INFO) && /Index/.test(destMsg.INFO) && /Webhook/.test(destMsg.INFO), 'Uhr erfährt die Ziele beim Senden: "' + (destMsg && destMsg.INFO) + '"');
   check(toWatch.some(m => m.TYPE === 9 && /Notiz in Index/.test(m.INFO) && m.INFO.split('\n')[2]), 'Station Index enthält den Text');
+  check(destMsg && /Timeline/.test(destMsg.INFO), 'Ziele nennen die Timeline (Standard: an)');
+  check(toWatch.some(m => m.TYPE === 9 && /Timeline/.test(m.INFO) && m.INFO.split('\n')[2]), 'Station Timeline enthält den Text');
   // Each station names what the phone is doing ("Telefon lädt Audio in Nextcloud hoch…", …).
-  const stationOf = m => ['Nextcloud', 'Transkription', 'Index', 'Webhook'].find(x => m.INFO.includes(x));
+  const stationOf = m => ['Nextcloud', 'Transkription', 'Timeline', 'Index', 'Webhook'].find(x => m.INFO.includes(x));
   const phases = toWatch.filter(m => m.TYPE === 9).map(stationOf);
   console.log('Stationen an die Uhr: ' + phases.join(' > '));
   check(toWatch.filter(m => m.TYPE === 9).every(m => /^Telefon /.test(m.INFO)), 'jede Station sagt, dass das Telefon etwas tut');
-  check(['Nextcloud', 'Transkription', 'Index', 'Webhook'].every(x => phases.includes(x)), 'Uhr erfährt Nextcloud, Transkription, Index und Webhook');
+  check(['Nextcloud', 'Transkription', 'Timeline', 'Index', 'Webhook'].every(x => phases.includes(x)), 'Uhr erfährt Nextcloud, Transkription, Timeline, Index und Webhook');
   check(lastMsg().TYPE === 2 && lastMsg().REC === 7, 'DONE für Aufnahme 7');
   check(notes.length === 1 && notes[0].action === 'create_note' && notes[0].args.text.length > 0, 'Index-Notiz: "' + (notes[0] && notes[0].args.text) + '"');
+  check(pins.length === 1 && pins[0].method === 'PUT' && pins[0].url === 'https://timeline-api.rebble.io/v1/user/pins/wrist01-' + ts + '-7', 'Timeline: genau ein PUT mit stabiler Pin-ID: ' + (pins[0] && pins[0].url));
+  const pin = pins[0] && JSON.parse(pins[0].body);
+  check(pins[0] && pins[0].h['X-User-Token'] === 'emulated-dummy-token' && pins[0].h['Content-Type'] === 'application/json', 'Timeline: Token und Content-Type');
+  check(pin && new Date(pin.time).getTime() === ts * 1000, 'Timeline: Pin-Zeit = Aufnahmezeit der Uhr (' + (pin && pin.time) + ')');
+  check(pin && pin.layout.type === 'genericPin' && pin.layout.body.length > 0 && notes[0].args.text.endsWith(pin.layout.body) && pin.layout.title.length > 0, 'Timeline: genericPin mit Titel und vollem Text: "' + (pin && pin.layout.body) + '"');
   const stamp = new Date(ts * 1000), two = n => String(n).padStart(2, '0');
   const want = `${stamp.getFullYear()}-${two(stamp.getMonth() + 1)}-${two(stamp.getDate())} ${two(stamp.getHours())}:${two(stamp.getMinutes())} \u00b7 `;
   check(notes[0].args.text.startsWith(want), 'Notiz beginnt mit der Aufnahmezeit der Uhr: "' + want + '"');
@@ -137,11 +149,11 @@ function sendRecording(rec) {
   }
 
   console.log('--- dieselbe Aufnahme noch einmal (Uhr hat DONE nicht bekommen)');
-  const before = [notes.length, puts.length, hooks.length], nMsg = toWatch.length;
+  const before = [notes.length, puts.length, hooks.length], nMsg = toWatch.length, pinsBefore = pins.length;
   sendRecording(7);
   await waitFor(() => toWatch.length > nMsg && toWatch.slice(nMsg).some(m => m.TYPE === 2 || m.TYPE === 3), 60000, 'DONE bei Wiederholung');
   check(toWatch[toWatch.length - 1].TYPE === 2, 'DONE ohne erneutes Transkribieren');
-  check(notes.length === before[0] && puts.length === before[1] && hooks.length === before[2], 'nichts doppelt: Notiz, Nextcloud, Webhook');
+  check(notes.length === before[0] && puts.length === before[1] && hooks.length === before[2] && pins.length === pinsBefore, 'nichts doppelt: Notiz, Nextcloud, Webhook, Timeline-Pin');
 
   console.log('--- Uhr fragt nur nach (merkt sich, dass das Handy die Aufnahme hat), kein erneuter Upload');
   const nAsk = toWatch.length, postsBefore = hooks.length + puts.length + notes.length;
@@ -227,7 +239,7 @@ function sendRecording(rec) {
   console.log('--- Index aus, kein anderes Ziel: Uhr behält die Aufnahme');
   {
     const saved = store.settings;
-    store.settings = JSON.stringify(Object.assign(JSON.parse(saved), { indexNote: false, nextcloudUrl: '', webhookUrl: '' }));
+    store.settings = JSON.stringify(Object.assign(JSON.parse(saved), { indexNote: false, timeline: false, nextcloudUrl: '', webhookUrl: '' }));
     const nI = toWatch.length, rawI = fs.readFileSync(adpcmFile), totalI = rawI.length / 244, notesI = notes.length;
     for (let seq = 0; seq < totalI; seq += 4) {
       const n = Math.min(4, totalI - seq);
@@ -245,6 +257,38 @@ function sendRecording(rec) {
     await waitFor(() => toWatch.slice(nJ).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'DONE mit Index aus');
     check(toWatch[toWatch.length - 1].TYPE === 2 && notes.length === notesJ && hooks.length === hooksJ + 1, 'Index aus: keine Notiz, Webhook trotzdem einmal, DONE');
     store.settings = saved;
+  }
+
+  console.log('--- Timeline ist das einzige Ziel (Index, Nextcloud und Webhook aus)');
+  {
+    const saved = store.settings, nT = toWatch.length, pinsT = pins.length, notesT = notes.length;
+    store.settings = JSON.stringify(Object.assign(JSON.parse(saved), { indexNote: false, timeline: true, nextcloudUrl: '', webhookUrl: '' }));
+    const rawT = fs.readFileSync(adpcmFile), totalT = rawT.length / 244;
+    for (let seq = 0; seq < totalT; seq += 4) {
+      const n = Math.min(4, totalT - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 40, SEQ: seq, TOTAL: totalT, TS: ts + 20, DATA: Array.from(rawT.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nT).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'DONE nur Timeline');
+    check(toWatch[toWatch.length - 1].TYPE === 2 && pins.length === pinsT + 1 && notes.length === notesT, 'nur Timeline: DONE, ein Pin, keine Index-Notiz');
+    store.settings = saved;
+  }
+
+  console.log('--- Timeline-Berechtigung abgelehnt: Text geht trotzdem an Index, Uhr bekommt DONE mit Hinweis');
+  {
+    const nD = toWatch.length, pinsD = pins.length, notesD = notes.length;
+    global.__noTimeline = true;
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: '', nextcloudUrl: '' }));
+    const rawD = fs.readFileSync(adpcmFile), totalD = rawD.length / 244;
+    for (let seq = 0; seq < totalD; seq += 4) {
+      const n = Math.min(4, totalD - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 41, SEQ: seq, TOTAL: totalD, TS: ts + 21, DATA: Array.from(rawD.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nD).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'DONE bei abgelehnter Timeline');
+    const fd = toWatch[toWatch.length - 1];
+    check(fd.TYPE === 2 && /Timeline: abgelehnt/.test(fd.INFO) && fd.INFO.split('\n').length === 2, 'DONE mit Hinweis: "' + fd.INFO.replace(/\n/g, ' | ') + '"');
+    check(pins.length === pinsD && notes.length === notesD + 1, 'kein Pin, aber die Index-Notiz kam an');
+    global.__noTimeline = false;
+    store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: base + '/hook', nextcloudUrl: `${base}/s/AbCdEf123` }));
   }
 
   console.log('--- Transkriptionsdienst aus: nur Audio an Nextcloud und Webhook');

@@ -1,7 +1,7 @@
 {
   "name": "wrist01",
   "author": "rbartl",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "keywords": [
     "pebble-app"
   ],
@@ -58,6 +58,11 @@
         "plugin": "00000000-0000-0000-0002-000000000003",
         "reason": "Den erkannten Text als Notiz in Index anlegen",
         "required": true
+      },
+      {
+        "name": "Timeline",
+        "reason": "Den erkannten Text als Eintrag in die Timeline der Uhr legen",
+        "required": false
       }
     ],
     "resources": {
