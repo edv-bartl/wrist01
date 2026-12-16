@@ -22,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RED, ORANGE, AMBER = (255, 0, 0), (255, 85, 0), (255, 170, 0)
 DARKRED, BLACK, WHITE = (85, 0, 0), (0, 0, 0), (255, 255, 255)
 GRAY, SILVER, NAVY = (85, 85, 85), (170, 170, 170), (0, 0, 85)
+PINK = (255, 85, 85)                              # lips: a soft tone, the red belongs to the KITT bar
 
 # the head in profile, 12 x 19 pixels, facing right: H hair, S skin, E eye, R lips, D inside of the mouth, T shirt
 HEAD = [
@@ -63,7 +64,7 @@ def art(mode):
     hair = BLACK if bw else ((170, 85, 0) if mode == "store" else DARKRED)
     skin = WHITE if bw else (255, 170, 85)
     shirt = BLACK if bw else ((0, 170, 170) if mode == "store" else (0, 85, 170))
-    lips = BLACK if bw else RED
+    lips = BLACK if bw else PINK
     inside = WHITE if bw else DARKRED
 
     def fill(x0, y0, x1, y1, c):
@@ -158,10 +159,10 @@ def banner():
     d.ellipse([15, 36, 20, 45], fill=SKIN, outline=SKIN_D)                                                 # ear
     d.rectangle([29, 27, 31, 28], fill=WHITE); d.rectangle([30, 27, 31, 28], fill=BLACK)                   # eye
     d.line([(27, 24), (33, 23)], fill=HAIR, width=1)                                                       # eyebrow
-    d.polygon([(34, 42), (39, 42), (39, 45), (34, 46)], fill=RED)                                          # upper lip
+    d.polygon([(35, 42), (38, 42), (38, 44), (35, 45)], fill=PINK)                                         # upper lip
     d.rectangle([34, 46, 38, 49], fill=DARKRED)                                                            # open mouth
     d.line([(34, 46), (37, 46)], fill=WHITE)                                                               # teeth
-    d.polygon([(34, 50), (38, 50), (37, 53), (33, 53)], fill=RED)                                          # lower lip
+    d.polygon([(35, 50), (38, 50), (37, 52), (35, 52)], fill=PINK)                                         # lower lip
 
     # sound from the mouth to the watch
     for r, colour in ((9, AMBER), (15, ORANGE), (21, RED)):
