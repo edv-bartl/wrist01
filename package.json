@@ -1,7 +1,7 @@
 {
   "name": "wrist01",
   "author": "rbartl",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "keywords": [
     "pebble-app"
   ],
@@ -66,7 +66,14 @@
       }
     ],
     "resources": {
-      "media": []
+      "media": [
+        {
+          "menuIcon": true,
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu-icon-25x25.png"
+        }
+      ]
     }
   }
 }
