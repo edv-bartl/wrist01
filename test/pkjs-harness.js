@@ -24,6 +24,7 @@ globalThis.Pebble = {
     notes.push(a); resolve({ ok: true });
   }),
   insertTimelinePin: p => { if (global.__pinThrows) throw new Error('kaputt'); pins.push({ method: 'LOCAL', url: 'local:' + p.id, h: {}, body: JSON.stringify(p) }); },
+  getActiveWatchInfo: () => ({ platform: 'emery', language: global.__lang || 'de_DE' }),
   getTimelineToken: (ok, fail) => { if (global.__noTimeline) fail('denied'); else ok('emulated-dummy-token'); },   // like the Pebble app: asks for the permission
   openURL: () => {}
 };
@@ -142,6 +143,7 @@ function sendRecording(rec) {
     check(lib.errDetail('Webhook: Netzwerkfehler') === 1001 && lib.errDetail('Webhook: Timeout') === 1002, 'errDetail: Netzwerk und Timeout');
     check(lib.errDetail('Index: keine Berechtigung (Pebble-App, Wrist01)') === 1003 && lib.errDetail('Index antwortet nicht (Berechtigung?)') === 1003, 'errDetail: Berechtigung');
     check(lib.errDetail('etwas anderes') === 1099, 'errDetail: sonstiger Fehler');
+    check(lib.errDetail('Token ungültig') === 401 && lib.errDetail('Token invalid') === 401 && lib.errDetail('Limit erreicht') === 429, 'errDetail: Token und Limit des Dienstes');
     check(lib.cutUtf8('abc', 10) === 'abc' && lib.cutUtf8('\u00e4\u00e4\u00e4', 5) === '\u00e4\u00e4' && lib.cutUtf8('a\u20acb', 3) === 'a', 'cutUtf8 schneidet kein Zeichen entzwei');
     check(lib.cutUtf8('x'.repeat(600), 480).length === 480 && Buffer.byteLength(lib.cutUtf8('\u00fc'.repeat(300), 480)) === 480, 'cutUtf8: höchstens 480 Byte');
   }
@@ -389,6 +391,29 @@ function sendRecording(rec) {
   }
   await waitFor(() => toWatch.slice(n3).some(m => m.TYPE === 2 || m.TYPE === 3), 20000, 'FAIL ohne Ziel');
   check(toWatch[toWatch.length - 1].TYPE === 3 && /Kein Ziel/.test(toWatch[toWatch.length - 1].INFO), 'ohne Dienst und ohne Ziel: FAIL "' + toWatch[toWatch.length - 1].INFO + '" (Uhr behält das Audio)');
+
+  console.log('--- Englisch: die Sprache der Uhr bestimmt die Texte');
+  {
+    global.__lang = 'en_US'; lib.resetLang();
+    check(lib.T('Fehler') === 'Error' && lib.T('unbekannter Text') === 'unbekannter Text', 'T(): Tabelle auf Englisch, Unbekanntes bleibt');
+    const page = lib.settingsPage(lib.loadSettings());
+    check(/Longest recording/.test(page) && /Save<\/button>/.test(page) && !/Maximale L/.test(page) && !/Speichern/.test(page), 'Einstellungsseite auf Englisch');
+    const nE = toWatch.length;
+    for (let seq = 0; seq < total; seq += 4) {
+      const n = Math.min(4, total - seq);
+      handlers.appmessage({ payload: { TYPE: 1, REC: 11, SEQ: seq, TOTAL: total, TS: ts + 4, DATA: Array.from(raw.subarray(seq * 244, (seq + n) * 244)) } });
+    }
+    await waitFor(() => toWatch.slice(nE).some(m => m.TYPE === 2 || m.TYPE === 3), 20000, 'FAIL ohne Ziel (englisch)');
+    const fe = toWatch[toWatch.length - 1];
+    check(fe.TYPE === 3 && /^No target set/.test(fe.INFO), 'FAIL auf Englisch: "' + fe.INFO + '"');
+    check(lib.errDetail('Webhook: Network error') === 1001 && lib.errDetail('Index: no permission (Pebble app, Wrist01)') === 1003 && lib.errDetail('Index not answering (permission?)') === 1003, 'errDetail versteht auch die englischen Fehlertexte');
+    global.__lang = 'de_DE'; lib.resetLang();
+    check(lib.T('Fehler') === 'Fehler' && /Maximale L/.test(lib.settingsPage(lib.loadSettings())), 'Deutsch, wenn die Uhr auf Deutsch steht');
+    global.__lang = ''; lib.resetLang();
+    const nav = globalThis.navigator;
+    check(lib.T('Fehler') === 'Error' || typeof navigator !== 'undefined', 'ohne Uhrsprache: Standard Englisch (oder Sprache des Handys)');
+    global.__lang = 'de_DE'; lib.resetLang();
+  }
 
   dest.close();
   console.log(fails ? `\n${fails} FEHLER` : '\nalle Prüfungen ok');

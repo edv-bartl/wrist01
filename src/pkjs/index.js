@@ -250,35 +250,35 @@ function settingsPage(s) {
     'input[type=text],input[type=password],input[type=url],input[type=number]{width:100%;box-sizing:border-box;padding:.5rem;font-size:1rem}' +
     'button{font-size:1.1rem;padding:.6rem 1.2rem;margin-top:1rem}small{color:#555;display:block}h3{margin-top:1.6rem}</style></head><body>' +
     '<h2>Wrist01</h2>' +
-    '<h3>Aufnahme</h3>' +
-    field('max', 'Maximale Länge einer Aufnahme (Sekunden)', s.maxSeconds, 'number', MIN_MAX_SECONDS + ' bis ' + MAX_MAX_SECONDS + ', Standard ' + DEFAULT_MAX_SECONDS + '. Danach hört die Uhr von selbst auf.') +
-    '<label><input type="checkbox" id="quick"' + (s.quickStart ? ' checked' : '') + '> Beim Schnellstart sofort aufnehmen</label>' +
-    '<small>Schnellstart = die Taste, der du Wrist01 in den Einstellungen der Uhr (Quick Launch) zugewiesen hast. Die Uhr beginnt dann gleich mit der Aufnahme.</small>' +
-    '<h3>Transkription</h3>' +
-    '<label><input type="checkbox" id="use"' + (s.useService ? ' checked' : '') + '> Transkriptionsdienst verwenden</label>' +
-    '<small>Aus = nur das Audio wird gespeichert (Nextcloud) bzw. an den Webhook geschickt, ohne Text.</small>' +
-    field('url', 'Dienst', s.serviceUrl, 'url', 'Standard: ' + DEFAULT_SERVICE + ' \u2013 oder dein eigener Server mit derselben Schnittstelle.') +
-    field('tok', 'Token', s.token, 'text', 'Beim Standarddienst: im Browser auf <i>' + DEFAULT_SERVICE + '/setup</i> holen. Bei einem eigenen Server nur, wenn er einen verlangt.') +
-    '<p><b>Sprachen</b><small>Eine = fest. Mehrere = die wahrscheinlichste davon. Keine = automatisch (bei kurzen Notizen unsicher).</small>' + langs + '</p>' +
+    T('<h3>Aufnahme</h3>') +
+    field('max', T('Maximale Länge einer Aufnahme (Sekunden)'), s.maxSeconds, 'number', MIN_MAX_SECONDS + T(' bis ') + MAX_MAX_SECONDS + T(', Standard ') + DEFAULT_MAX_SECONDS + T('. Danach hört die Uhr von selbst auf.')) +
+    '<label><input type="checkbox" id="quick"' + (s.quickStart ? ' checked' : '') + T('> Beim Schnellstart sofort aufnehmen</label>') +
+    T('<small>Schnellstart = die Taste, der du Wrist01 in den Einstellungen der Uhr (Quick Launch) zugewiesen hast. Die Uhr beginnt dann gleich mit der Aufnahme.</small>') +
+    T('<h3>Transkription</h3>') +
+    '<label><input type="checkbox" id="use"' + (s.useService ? ' checked' : '') + T('> Transkriptionsdienst verwenden</label>') +
+    T('<small>Aus = nur das Audio wird gespeichert (Nextcloud) bzw. an den Webhook geschickt, ohne Text.</small>') +
+    field('url', T('Dienst'), s.serviceUrl, 'url', T('Standard: ') + DEFAULT_SERVICE + T(' \u2013 oder dein eigener Server mit derselben Schnittstelle.')) +
+    field('tok', 'Token', s.token, 'text', T('Beim Standarddienst: im Browser auf <i>') + DEFAULT_SERVICE + T('/setup</i> holen. Bei einem eigenen Server nur, wenn er einen verlangt.')) +
+    T('<p><b>Sprachen</b><small>Eine = fest. Mehrere = die wahrscheinlichste davon. Keine = automatisch (bei kurzen Notizen unsicher).</small>') + langs + '</p>' +
     '<h3>Timeline</h3>' +
-    '<label><input type="checkbox" id="tl"' + (s.timeline ? ' checked' : '') + '> Text in die Timeline der Uhr legen</label>' +
-    '<small>Ein Eintrag zur Aufnahmezeit, den du auf der Uhr in der Timeline liest, ohne die Pebble-App zu \u00f6ffnen. Braucht die Berechtigung \u201eTimeline\u201c; wird sie abgelehnt, geht der Text trotzdem an die anderen Ziele.</small>' +
+    '<label><input type="checkbox" id="tl"' + (s.timeline ? ' checked' : '') + T('> Text in die Timeline der Uhr legen</label>') +
+    T('<small>Ein Eintrag zur Aufnahmezeit, den du auf der Uhr in der Timeline liest, ohne die Pebble-App zu \u00f6ffnen. Braucht die Berechtigung \u201eTimeline\u201c; wird sie abgelehnt, geht der Text trotzdem an die anderen Ziele.</small>') +
     '<h3>Index</h3>' +
-    '<label><input type="checkbox" id="note"' + (s.indexNote ? ' checked' : '') + '> An Index senden</label>' +
-    '<small>Legt den Text als Notiz in \u201eNotes to self\u201c ab. Aus = nichts geht an Index (dann ist Nextcloud oder der Webhook das Ziel).</small>' +
-    '<label><input type="checkbox" id="ntime"' + (s.noteTime ? ' checked' : '') + '> Aufnahmezeit vor den Notiztext setzen</label>' +
-    '<h3>Ablage</h3>' +
-    '<small>Index zeigt sonst die Zeit, zu der der Text zurückkam, nicht die der Aufnahme. Die Uhr merkt sich die Aufnahmezeit.</small>' +
-    field('nc', 'Nextcloud-Dateiablage für das Audio (optional)', s.nextcloudUrl, 'url', 'Freigabe-Link einer Dateiablage, z. B. https://cloud.example.org/s/AbCdEf') +
+    '<label><input type="checkbox" id="note"' + (s.indexNote ? ' checked' : '') + T('> An Index senden</label>') +
+    T('<small>Legt den Text als Notiz in \u201eNotes to self\u201c ab. Aus = nichts geht an Index (dann ist Nextcloud oder der Webhook das Ziel).</small>') +
+    '<label><input type="checkbox" id="ntime"' + (s.noteTime ? ' checked' : '') + T('> Aufnahmezeit vor den Notiztext setzen</label>') +
+    T('<small>Index zeigt sonst die Zeit, zu der der Text zurückkam, nicht die der Aufnahme. Die Uhr merkt sich die Aufnahmezeit.</small>') +
+    '<h3>Nextcloud</h3>' +
+    field('nc', T('Nextcloud-Dateiablage für das Audio (optional)'), s.nextcloudUrl, 'url', T('Freigabe-Link einer Dateiablage, z. B. https://cloud.example.org/s/AbCdEf')) +
     '<h3>Webhook (optional)</h3>' +
-    field('wh', 'URL', s.webhookUrl, 'url', 'Format wie beim Index-Webhook (multipart: audio, transcription, recordedAt, client).') +
-    field('whn', 'Header-Name', s.webhookHeaderName, 'text', 'z. B. Authorization') +
-    field('whv', 'Header-Wert', s.webhookHeaderValue, 'password') +
-    field('whs', 'Signatur-Geheimnis', s.webhookSecret, 'password', 'Leer = nicht signieren. Sonst X-Index-Signature (HMAC-SHA256) wie bei Index.') +
-    '<label><input type="checkbox" id="wha"' + (s.webhookAudio ? ' checked' : '') + '> Audio mitsenden</label>' +
-    '<label><input type="checkbox" id="show"> Geheime Felder anzeigen</label>' +
-    '<label><input type="checkbox" id="clh"> Verlauf auf der Uhr l\u00f6schen (beim Speichern)</label>' +
-    '<button id="save">Speichern</button>' +
+    field('wh', 'URL', s.webhookUrl, 'url', T('Format wie beim Index-Webhook (multipart: audio, transcription, recordedAt, client).')) +
+    field('whn', T('Header-Name'), s.webhookHeaderName, 'text', T('z. B. Authorization')) +
+    field('whv', T('Header-Wert'), s.webhookHeaderValue, 'password') +
+    field('whs', T('Signatur-Geheimnis'), s.webhookSecret, 'password', T('Leer = nicht signieren. Sonst X-Index-Signature (HMAC-SHA256) wie bei Index.')) +
+    '<label><input type="checkbox" id="wha"' + (s.webhookAudio ? ' checked' : '') + T('> Audio mitsenden</label>') +
+    T('<label><input type="checkbox" id="show"> Geheime Felder anzeigen</label>') +
+    T('<label><input type="checkbox" id="clh"> Verlauf auf der Uhr l\u00f6schen (beim Speichern)</label>') +
+    T('<button id="save">Speichern</button>') +
     '<script>function v(i){return document.getElementById(i).value.trim()}' +
     'document.getElementById("show").onchange=function(){var t=this.checked?"text":"password";' +
     '["whv","whs"].forEach(function(i){document.getElementById(i).type=t})};' +
@@ -344,10 +344,97 @@ function http(method, url, headers, body, timeout, cb) {
   for (var k in headers) x.setRequestHeader(k, headers[k]);
   x.timeout = timeout;
   x.onload = function () { cb(null, x.status, x.responseText); };
-  x.onerror = function () { cb('Netzwerkfehler'); };
+  x.onerror = function () { cb(T('Netzwerkfehler')); };
   x.ontimeout = function () { cb('Timeout'); };
   if (body === undefined) x.send(); else x.send(body);
 }
+
+// ------------------------------------------------------------ language ----
+// The text is written in German; this table has the English. The language is the watch's (Pebble.getActiveWatchInfo),
+// else the phone's: German if it is German, English otherwise.
+var EN = {
+  '<h3>Aufnahme</h3>': '<h3>Recording</h3>',
+  'Maximale Länge einer Aufnahme (Sekunden)': 'Longest recording (seconds)',
+  ' bis ': ' to ',
+  ', Standard ': ', default ',
+  '. Danach hört die Uhr von selbst auf.': '. The watch then stops by itself.',
+  '> Beim Schnellstart sofort aufnehmen</label>': '> Record at once on Quick Launch</label>',
+  '<small>Schnellstart = die Taste, der du Wrist01 in den Einstellungen der Uhr (Quick Launch) zugewiesen hast. Die Uhr beginnt dann gleich mit der Aufnahme.</small>': '<small>Quick Launch = the button you assigned Wrist01 to in the watch settings. The watch then starts recording right away.</small>',
+  '<h3>Transkription</h3>': '<h3>Transcription</h3>',
+  '> Transkriptionsdienst verwenden</label>': '> Use the transcription service</label>',
+  '<small>Aus = nur das Audio wird gespeichert (Nextcloud) bzw. an den Webhook geschickt, ohne Text.</small>': '<small>Off = the audio is only saved (Nextcloud) or sent to the webhook, without text.</small>',
+  'Dienst': 'Service',
+  'Standard: ': 'Default: ',
+  ' \u2013 oder dein eigener Server mit derselben Schnittstelle.': ' \u2013 or your own server with the same interface.',
+  'Beim Standarddienst: im Browser auf <i>': 'With the default service: get one in the browser at <i>',
+  '/setup</i> holen. Bei einem eigenen Server nur, wenn er einen verlangt.': '/setup</i>. With your own server only if it asks for one.',
+  '<p><b>Sprachen</b><small>Eine = fest. Mehrere = die wahrscheinlichste davon. Keine = automatisch (bei kurzen Notizen unsicher).</small>': '<p><b>Languages</b><small>One = fixed. Several = the most likely of them. None = automatic (unreliable for short notes).</small>',
+  '> Text in die Timeline der Uhr legen</label>': '> Put the text into the watch timeline</label>',
+  '<small>Ein Eintrag zur Aufnahmezeit, den du auf der Uhr in der Timeline liest, ohne die Pebble-App zu \u00f6ffnen. Braucht die Berechtigung \u201eTimeline\u201c; wird sie abgelehnt, geht der Text trotzdem an die anderen Ziele.</small>': '<small>An entry at the time of the recording that you read in the timeline on the watch, without opening the Pebble app. Needs the "Timeline" permission; if it is denied, the text still goes to the other targets.</small>',
+  '> An Index senden</label>': '> Send to Index</label>',
+  '<small>Legt den Text als Notiz in \u201eNotes to self\u201c ab. Aus = nichts geht an Index (dann ist Nextcloud oder der Webhook das Ziel).</small>': '<small>Writes the text as a note in "Notes to self". Off = nothing goes to Index (then Nextcloud or the webhook is the target).</small>',
+  '> Aufnahmezeit vor den Notiztext setzen</label>': '> Put the recording time before the note text</label>',
+  '<small>Index zeigt sonst die Zeit, zu der der Text zurückkam, nicht die der Aufnahme. Die Uhr merkt sich die Aufnahmezeit.</small>': '<small>Otherwise Index shows the time the text came back, not the recording time. The watch remembers the recording time.</small>',
+  'Nextcloud-Dateiablage für das Audio (optional)': 'Nextcloud file drop for the audio (optional)',
+  'Freigabe-Link einer Dateiablage, z. B. https://cloud.example.org/s/AbCdEf': 'Share link of a file drop, e.g. https://cloud.example.org/s/AbCdEf',
+  'Format wie beim Index-Webhook (multipart: audio, transcription, recordedAt, client).': 'Same format as the Index webhook (multipart: audio, transcription, recordedAt, client).',
+  'Header-Name': 'Header name',
+  'Header-Wert': 'Header value',
+  'Signatur-Geheimnis': 'Signing secret',
+  'z. B. Authorization': 'e.g. Authorization',
+  'Leer = nicht signieren. Sonst X-Index-Signature (HMAC-SHA256) wie bei Index.': 'Empty = do not sign. Otherwise X-Index-Signature (HMAC-SHA256) as with Index.',
+  '> Audio mitsenden</label>': '> Include the audio</label>',
+  '<label><input type="checkbox" id="show"> Geheime Felder anzeigen</label>': '<label><input type="checkbox" id="show"> Show secret fields</label>',
+  '<label><input type="checkbox" id="clh"> Verlauf auf der Uhr l\u00f6schen (beim Speichern)</label>': '<label><input type="checkbox" id="clh"> Clear the history on the watch (when saving)</label>',
+  '<button id="save">Speichern</button>': '<button id="save">Save</button>',
+  'Danach vom Telefon an:\n': 'Then from the phone to:\n',
+  'nichts eingestellt': 'nothing set',
+  'Transkription': 'Transcription',
+  'Token ungültig': 'Token invalid',
+  'Limit erreicht': 'Limit reached',
+  'Antwort ungültig': 'Invalid reply',
+  'Text noch nicht fertig': 'Text not ready yet',
+  'Auftrag verloren': 'Job lost',
+  'Transkription fehlgeschlagen': 'Transcription failed',
+  'Nextcloud-Link ungültig': 'Nextcloud link invalid',
+  'Timeline: gibt es in dieser Pebble-App nicht': 'Timeline: not in this Pebble app',
+  'Timeline antwortet nicht (Berechtigung?)': 'Timeline not answering (permission?)',
+  'Timeline: abgelehnt': 'Timeline: denied',
+  'keine Berechtigung (Pebble-App, Wrist01)': 'no permission (Pebble app, Wrist01)',
+  'keine Antwort (Berechtigung offen?)': 'no answer (permission prompt open?)',
+  'Notizen-Plugin nicht verf\u00fcgbar': 'Notes plugin not available',
+  'zu viele Anfragen': 'too many requests',
+  'Anfrage ung\u00fcltig': 'Invalid request',
+  'Index: gibt es in dieser Pebble-App nicht': 'Index: not in this Pebble app',
+  'Telefon legt Text\nin die Timeline…\n': 'Phone puts the text\ninto the timeline…\n',
+  'Telefon schreibt\nNotiz in Index…\n': 'Phone writes a\nnote in Index…\n',
+  'Index antwortet nicht (Berechtigung?)': 'Index not answering (permission?)',
+  'Telefon sendet\nan Webhook…': 'Phone sends to\nthe webhook…',
+  'Kein Ziel eingestellt (Timeline, Index, Nextcloud oder Webhook)': 'No target set (timeline, Index, Nextcloud or webhook)',
+  'Telefon sendet an\nTranskription…': 'Phone sends to\ntranscription…',
+  'Telefon fragt\nTranskription nach Text…': 'Phone asks the\ntranscription for the text…',
+  'Telefon wartet auf\nText der Transkription…': 'Phone waits for\nthe transcription text…',
+  'Telefon lädt Audio\nin Nextcloud hoch…': 'Phone uploads audio\nto Nextcloud…',
+  'Block fehlt': 'Block missing',
+  'Datenfehler': 'Data error',
+  'Sequenzfehler': 'Sequence error',
+  'Netzwerkfehler': 'Network error',
+  'abgelehnt': 'denied',
+  'Fehler': 'Error',
+  '': ''
+};
+var langCache = null;
+function isGerman() {
+  if (langCache === null) {
+    var l = '';
+    try { var w = Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo(); l = (w && w.language) || ''; } catch (e) {}
+    if (!l && typeof navigator !== 'undefined' && navigator.language) l = navigator.language;
+    if (!l) return false;                    // not known yet: English for now, ask again next time
+    langCache = /^de/i.test(l);
+  }
+  return langCache;
+}
+function T(de) { return isGerman() ? de : (EN.hasOwnProperty(de) ? EN[de] : de); }
 
 // ------------------------------------------------------------------ history ----
 // The watch keeps a short history (text and how each target answered). It is told in small messages; whatever the
@@ -357,11 +444,13 @@ function errDetail(err) {
   var s = String(err || '');
   var h = /(?:HTTP |[A-Za-z] )([1-5]\d\d)\b/.exec(s);
   if (h) return +h[1];
-  if (/Netzwerk/i.test(s)) return 1001;
-  if (/Timeout|Zeit/i.test(s)) return 1002;
-  if (/Berechtigung|abgelehnt/i.test(s)) return 1003;
-  if (/nicht verf|gibt es in dieser/i.test(s)) return 1004;
-  if (/antwortet nicht|keine Antwort/i.test(s)) return 1005;
+  if (/Token ung|Token invalid/i.test(s)) return 401;
+  if (/Limit/i.test(s)) return 429;
+  if (/Netzwerk|Network/i.test(s)) return 1001;
+  if (/Timeout|Zeit|timed out/i.test(s)) return 1002;
+  if (/Berechtigung|abgelehnt|permission|denied/i.test(s)) return 1003;
+  if (/nicht verf|gibt es in dieser|not available|not in this/i.test(s)) return 1004;
+  if (/antwortet nicht|keine Antwort|not answering|no answer/i.test(s)) return 1005;
   return 1099;
 }
 
@@ -419,12 +508,12 @@ function phase(rec, text) { sendToWatch({ TYPE: MSG_STATE, REC: rec, INFO: text 
 // Where this recording is going, so that the watch can show it while it still sends the audio.
 function phase0(rec) {
   var st = loadSettings(), useService = st.useService && !!st.serviceUrl, to = [];
-  if (useService) to.push('Transkription');
+  if (useService) to.push(T('Transkription'));
   if (st.nextcloudUrl) to.push('Nextcloud');
   if (useService && st.timeline) to.push('Timeline');
   if (useService && st.indexNote) to.push('Index');
   if (st.webhookUrl) to.push('Webhook');
-  sendToWatch({ TYPE: MSG_DEST, REC: rec, INFO: ('Danach vom Telefon an:\n' + (to.join(' + ') || 'nichts eingestellt')).slice(0, 90) });
+  sendToWatch({ TYPE: MSG_DEST, REC: rec, INFO: (T('Danach vom Telefon an:\n') + (to.join(' + ') || T('nichts eingestellt'))).slice(0, 90) });
 }
 
 function fail(rec, why) {
@@ -441,8 +530,8 @@ function api(st, method, path, headers, body, cb) {
 }
 
 function statusError(status) {
-  if (status === 401) return 'Token ungültig';
-  if (status === 429) return 'Limit erreicht';
+  if (status === 401) return T('Token ungültig');
+  if (status === 429) return T('Limit erreicht');
   return 'Server ' + status;
 }
 
@@ -453,7 +542,7 @@ function submitJob(st, rid, blocks, cb) {
   api(st, 'POST', '/jobs', h, rawAudio(blocks).buffer, function (err, status, text) {
     if (err) return cb(err);
     if (status !== 202) return cb(statusError(status));
-    try { cb(null, JSON.parse(text).id); } catch (e) { cb('Antwort ungültig'); }
+    try { cb(null, JSON.parse(text).id); } catch (e) { cb(T('Antwort ungültig')); }
   });
 }
 
@@ -472,18 +561,18 @@ function textOfChunk(st, rid, blocks, known, onJob, onAccepted, cb) {
     });
   }
   function poll() {
-    if (Date.now() - started > POLL_MAX_MS) return cb('Text noch nicht fertig');
+    if (Date.now() - started > POLL_MAX_MS) return cb(T('Text noch nicht fertig'));
     api(st, 'GET', '/jobs/' + jobId, {}, undefined, function (err, status, text) {
       if (err) return cb(err);
-      if (status === 404) { if (++resubmits > 3) return cb('Auftrag verloren'); return submit(); }
+      if (status === 404) { if (++resubmits > 3) return cb(T('Auftrag verloren')); return submit(); }
       if (status !== 200) return cb(statusError(status));
       var r;
-      try { r = JSON.parse(text); } catch (e) { return cb('Antwort ungültig'); }
+      try { r = JSON.parse(text); } catch (e) { return cb(T('Antwort ungültig')); }
       if (r.state === 'done') {
         api(st, 'DELETE', '/jobs/' + jobId, {}, undefined, function () {});   // best effort
         return cb(null, r.text || '', r.language || '');
       }
-      if (r.state === 'failed') return cb('Transkription fehlgeschlagen');
+      if (r.state === 'failed') return cb(T('Transkription fehlgeschlagen'));
       setTimeout(poll, POLL_DELAYS[Math.min(++tries, POLL_DELAYS.length - 1)]);
     });
   }
@@ -518,7 +607,7 @@ function isoName(ts) { return new Date(ts * 1000).toISOString().replace(/:/g, '-
 // a repeated upload would become "name (2).wav" - 'delivered' prevents the repeat.
 function uploadAudio(st, id, ts, blocks, cb) {
   var m = /^(https?:\/\/[^\/]+)\/s\/([A-Za-z0-9]+)/.exec(st.nextcloudUrl);
-  if (!m) return cb('Nextcloud-Link ungültig');
+  if (!m) return cb(T('Nextcloud-Link ungültig'));
   var url = m[1] + '/public.php/dav/files/' + m[2] + '/rec-' + isoName(ts) + '-' + id + '.wav';
   http('PUT', url, { 'Authorization': 'Basic ' + b64(m[2] + ':'), 'X-Requested-With': 'XMLHttpRequest',
                      'Content-Type': 'audio/wav' }, buildWav(blocks).buffer, 60000, function (err, status) {
@@ -551,10 +640,10 @@ function putPin(id, ts, text, cb) {
     catch (err) { cb('Timeline: ' + String((err && err.message) || err).slice(0, 60)); }
     return;
   }
-  if (typeof Pebble.getTimelineToken !== 'function') { cb('Timeline: gibt es in dieser Pebble-App nicht'); return; }
+  if (typeof Pebble.getTimelineToken !== 'function') { cb(T('Timeline: gibt es in dieser Pebble-App nicht')); return; }
   var answered = false;
   function once(err) { if (!answered) { answered = true; clearTimeout(timer); cb(err); } }
-  var timer = setTimeout(function () { once('Timeline antwortet nicht (Berechtigung?)'); }, NOTE_TIMEOUT_MS);
+  var timer = setTimeout(function () { once(T('Timeline antwortet nicht (Berechtigung?)')); }, NOTE_TIMEOUT_MS);
   try {
     Pebble.getTimelineToken(function (token) {
       var pin = timelinePin(id, ts, text);
@@ -566,7 +655,7 @@ function putPin(id, ts, text, cb) {
       });
     }, function (e) {
       console.log('timeline token failed: ' + JSON.stringify(e));
-      once('Timeline: abgelehnt');
+      once(T('Timeline: abgelehnt'));
     });
   } catch (err) { once('Timeline: ' + String((err && err.message) || err).slice(0, 60)); }
 }
@@ -588,10 +677,10 @@ var ACTION_ERRORS = {
   INVALID_ARGS: 'Anfrage ung\u00fcltig',
   INVALID_REQUEST: 'Anfrage ung\u00fcltig'
 };
-function actionError(r) { return ACTION_ERRORS[r && r.code] || (r && (r.message || r.code)) || 'abgelehnt'; }
+function actionError(r) { return T(ACTION_ERRORS[r && r.code] || '') || (r && (r.message || r.code)) || T('abgelehnt'); }
 
 function writeNote(text, cb) {
-  if (typeof Pebble.invokeAction !== 'function') { cb('Index: gibt es in dieser Pebble-App nicht'); return; }
+  if (typeof Pebble.invokeAction !== 'function') { cb(T('Index: gibt es in dieser Pebble-App nicht')); return; }
   var answered = false;
   function once(err) { if (!answered) { answered = true; cb(err); } }
   function verdict(r) {
@@ -601,7 +690,7 @@ function writeNote(text, cb) {
   }
   function problem(e) {
     console.log('create_note failed: ' + JSON.stringify(e));
-    once('Index: ' + String((e && (e.message || e.code)) || e || 'Fehler').slice(0, 90));
+    once('Index: ' + String((e && (e.message || e.code)) || e || T('Fehler')).slice(0, 90));
   }
   try {
     // timeoutMs: how long the Pebble app waits for the plugin (default 15 s; a permission prompt can take longer)
@@ -668,7 +757,7 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
   // The timeline pin is a bonus: if it fails (permission refused, old Pebble app) the other targets still get the text,
   // and the watch is told in the end instead of holding the recording back forever.
   if (d.text && st.timeline && !d.done.pin) steps.push(['pin', function (cb) {
-    phase(rec, 'Telefon legt Text\nin die Timeline…\n' + shortText(d.text));
+    phase(rec, T('Telefon legt Text\nin die Timeline…\n') + shortText(d.text));
     putPin(id, ts, d.text, function (err) {
       if (err) { warn = err; console.log('timeline skipped: ' + err); }
       histTarget(rec, ts, EP_TL, err ? HS_FAIL : HS_OK, err ? errDetail(err) : 0);
@@ -676,7 +765,7 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
     });
   }]);
   if (d.text && st.indexNote && !d.done.note) steps.push(['note', function (cb) {
-    phase(rec, 'Telefon schreibt\nNotiz in Index…\n' + shortText(d.text));
+    phase(rec, T('Telefon schreibt\nNotiz in Index…\n') + shortText(d.text));
     // Index stamps a note with the moment it is created, i.e. when the text came back. The watch knows when it was recorded.
     var text = st.noteTime !== false && ts > 1000000000 ? noteStamp(ts) + ' \u00b7 ' + d.text : d.text;
     // The Pebble app can sit on a permission prompt for a long time: do not wait forever. If the note is created
@@ -685,7 +774,7 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
     var timer = setTimeout(function () {
       if (answered) return;
       answered = true;
-      cb('Index antwortet nicht (Berechtigung?)');
+      cb(T('Index antwortet nicht (Berechtigung?)'));
     }, NOTE_TIMEOUT_MS);
     writeNote(text, function (err) {
       clearTimeout(timer);
@@ -695,7 +784,7 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
     });
   }]);
   if (st.webhookUrl && !d.done.hook && (d.text || (textless && st.webhookAudio))) {
-    steps.push(['hook', function (cb) { phase(rec, 'Telefon sendet\nan Webhook…' + (d.text ? '\n' + shortText(d.text) : '')); sendWebhook(st, id, ts, d.text, d.language, blocks, cb); }]);
+    steps.push(['hook', function (cb) { phase(rec, T('Telefon sendet\nan Webhook…') + (d.text ? '\n' + shortText(d.text) : '')); sendWebhook(st, id, ts, d.text, d.language, blocks, cb); }]);
   }
   // Targets that have nothing to do (no text, e.g. only silence) are not waiting.
   var has = {};
@@ -732,7 +821,7 @@ function processRecording(rec, ts, blocks) {
   // or the audio itself (Nextcloud, webhook with audio). Otherwise it would be thrown away.
   var textTarget = useService && (st.timeline || st.indexNote || !!st.webhookUrl);          // where a text can go
   var audioTarget = !!st.nextcloudUrl || (!!st.webhookUrl && st.webhookAudio);   // where the audio can go
-  if (!textTarget && !audioTarget) { fail(rec, 'Kein Ziel eingestellt (Timeline, Index, Nextcloud oder Webhook)'); return; }
+  if (!textTarget && !audioTarget) { fail(rec, T('Kein Ziel eingestellt (Timeline, Index, Nextcloud oder Webhook)')); return; }
   processing[id] = true;
   if (useService) sendToWatch({ TYPE: MSG_WAIT, REC: rec });   // the phone has the whole recording: the watch just waits for the text
   var d = getDelivered(id);
@@ -741,8 +830,8 @@ function processRecording(rec, ts, blocks) {
   function afterAudio() {
     if (!useService) { d.text = ''; return deliver(st, id, ts, d, blocks, rec, true); }
     if (d.text !== null) return deliver(st, id, ts, d, blocks, rec);
-    phase(rec, blocks ? 'Telefon sendet an\nTranskription…' : 'Telefon fragt\nTranskription nach Text…');
-    transcribe(st, id, blocks, d, function () { phase(rec, 'Telefon wartet auf\nText der Transkription…'); }, function (err, text, language) {
+    phase(rec, blocks ? T('Telefon sendet an\nTranskription…') : T('Telefon fragt\nTranskription nach Text…'));
+    transcribe(st, id, blocks, d, function () { phase(rec, T('Telefon wartet auf\nText der Transkription…')); }, function (err, text, language) {
       if (err === NEED_AUDIO) { delete processing[id]; sendToWatch({ TYPE: MSG_NEED, REC: rec }); return; }
       if (err) { delete processing[id]; histTarget(rec, ts, EP_TR, HS_FAIL, errDetail(err)); return fail(rec, err); }
       d.text = text; d.language = language;
@@ -754,7 +843,7 @@ function processRecording(rec, ts, blocks) {
   }
 
   if (st.nextcloudUrl && !d.done.audio) {
-    phase(rec, 'Telefon lädt Audio\nin Nextcloud hoch…');
+    phase(rec, T('Telefon lädt Audio\nin Nextcloud hoch…'));
     uploadAudio(st, id, ts, blocks, function (err, status) {
       if (err) { delete processing[id]; histTarget(rec, ts, EP_NC, HS_FAIL, errDetail(err)); return fail(rec, err); }
       histTarget(rec, ts, EP_NC, HS_OK, status || 0);
@@ -794,16 +883,16 @@ Pebble.addEventListener('appmessage', function (e) {
   if (p.TYPE !== MSG_DATA) return;
   var rec = p.REC, seq = p.SEQ, total = p.TOTAL, ts = p.TS;
   var data = p.DATA;                  // array of byte values
-  if (!data || data.length % BLOCK_SIZE !== 0) { fail(rec, 'Datenfehler'); return; }
+  if (!data || data.length % BLOCK_SIZE !== 0) { fail(rec, T('Datenfehler')); return; }
 
   if (seq === 0 || !cur || cur.rec !== rec) {
-    if (seq !== 0) { fail(rec, 'Sequenzfehler'); cur = null; return; }
+    if (seq !== 0) { fail(rec, T('Sequenzfehler')); cur = null; return; }
     cur = { rec: rec, ts: ts, total: total, blocks: [] };
     phase0(rec);
   }
   if (seq !== cur.blocks.length) {
     if (seq < cur.blocks.length) return;          // duplicate delivery, ignore
-    fail(rec, 'Block fehlt'); cur = null; return;
+    fail(rec, T('Block fehlt')); cur = null; return;
   }
   for (var o = 0; o < data.length; o += BLOCK_SIZE) cur.blocks.push(data.slice(o, o + BLOCK_SIZE));
 
@@ -817,6 +906,7 @@ Pebble.addEventListener('appmessage', function (e) {
 // Lets the Node test harness (test/) reach the helpers; harmless inside the Pebble app.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+  resetLang: function () { langCache = null; }, T: T, settingsPage: settingsPage, loadSettings: loadSettings,
   errDetail: errDetail, cutUtf8: cutUtf8,
   noteStamp: noteStamp, sha256: sha256, hmacSha256: hmacSha256, hex: hex, utf8: utf8, buildWav: buildWav };
 }

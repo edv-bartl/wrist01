@@ -27,6 +27,8 @@ target answered (done, waiting or failed, the time and the HTTP status). The his
 (a 32-byte header and the text per recording, no JSON) and never contains audio. "Clear history on the watch" is
 in the settings.
 
+**Language:** the watch and the settings page show English, or German if the watch's system language is German.
+
 Start it from Quick Launch and it records at once. The longest recording is a setting (default 20 s).
 
 ## Settings

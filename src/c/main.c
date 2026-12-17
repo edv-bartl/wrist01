@@ -14,6 +14,10 @@
 
 #include <pebble.h>
 
+// UI language: German if the watch's system language is German, English otherwise (set in init).
+static bool s_de;
+#define L(de, en) (s_de ? (de) : (en))
+
 // ---------------------------------------------------------------- constants --
 #define BLOCK_SAMPLES    480                        // 8 kHz samples per block (60 ms)
 #define BLOCK_HDR        4                          // int16 predictor, u8 index, u8 reserved
@@ -38,8 +42,8 @@
 #define MSG_WAIT   6   // phone -> watch: recording REC was accepted, text is being produced - keep the audio
 #define MSG_ASK    7   // watch -> phone: you already have recording REC: where is it? (instead of sending it again)
 #define MSG_NEED   8   // phone -> watch: I do not know REC (any more): send the audio
-#define MSG_STATE  9   // phone -> watch: what the phone is doing with REC right now (INFO), e.g. "Nextcloud: lade hoch"
-#define MSG_DEST  10   // phone -> watch: where REC is going (INFO), e.g. "an Transkription + Nextcloud"
+#define MSG_STATE  9   // phone -> watch: what the phone is doing with REC right now (INFO), e.g. L("Nextcloud: lade hoch", "Nextcloud: uploading")
+#define MSG_DEST  10   // phone -> watch: where REC is going (INFO), e.g. "to transcription + Nextcloud"
 #define MSG_CONFIG 11  // phone -> watch: settings (REC = longest recording in s, SEQ = 1: record at once on Quick Launch)
 #define MSG_HIST  12   // phone -> watch: history of REC. SEQ = what: 0-4 a target's result (TOTAL = state | detail << 2),
                        //   5 the text (INFO), 6 the targets in use (TOTAL = bit mask), 7 clear the history. TS = when it was recorded
@@ -206,7 +210,10 @@ typedef struct __attribute__((packed)) {
   uint16_t tlen;                // bytes of text
 } Hist;
 
-static const char *const s_target_name[NTARGETS] = { "Transkription", "Timeline", "Index", "Nextcloud", "Webhook" };
+static const char *target_name(int t) {
+  static const char *const names[NTARGETS] = { "", "Timeline", "Index", "Nextcloud", "Webhook" };
+  return t == 0 ? L("Transkription", "Transcription") : names[t];
+}
 
 static void hist_refresh(void);
 
@@ -325,10 +332,10 @@ static void ui_refresh(void) {
     // Waiting for the phone: show how long ago it last answered, so a stalled phone is visible.
     long ago = (long)(time(NULL) - s_phone_seen);
     if (ago < 0) ago = 0;
-    snprintf(s_info, sizeof(s_info), "Offen: %lu Aufn., %lu KB\nLetzte Antwort: vor %ld:%02ld",
+    snprintf(s_info, sizeof(s_info), L("Offen: %lu Aufn., %lu KB\nLetzte Antwort: vor %ld:%02ld", "Pending: %lu rec., %lu KB\nLast reply: %ld:%02ld ago"),
              (unsigned long)recs, (unsigned long)(blocks * BLOCK_SIZE / 1024), ago / 60, ago % 60);
   } else {
-    snprintf(s_info, sizeof(s_info), "Offen: %lu Aufn., %lu KB\nFrei: ~%lu s",
+    snprintf(s_info, sizeof(s_info), L("Offen: %lu Aufn., %lu KB\nFrei: ~%lu s", "Pending: %lu rec., %lu KB\nFree: ~%lu s"),
              (unsigned long)recs, (unsigned long)(blocks * BLOCK_SIZE / 1024),
              (unsigned long)((capacity_blocks() > blocks ? capacity_blocks() - blocks : 0) * 60 / 1000));
   }
@@ -405,23 +412,23 @@ static void capture_data(const int16_t *samples, size_t count, void *ctx) {
     if (s_pcm8_n == BLOCK_SAMPLES) {
       if (!write_block()) {
         s_stop_pending = true;
-        app_timer_register(0, deferred_stop, "Speicher voll/Fehler");
+        app_timer_register(0, deferred_stop, L("Speicher voll/Fehler", "Storage full/error"));
         return;
       }
     }
   }
   if (s_cur_rec.nblocks >= max_blocks()) {
     s_stop_pending = true;
-    app_timer_register(0, deferred_stop, "Maximale Länge erreicht");
+    app_timer_register(0, deferred_stop, L("Maximale Länge erreicht", "Maximum length reached"));
   } else if (pending_blocks() >= capacity_blocks()) {
     s_stop_pending = true;
-    app_timer_register(0, deferred_stop, "Speicher voll");
+    app_timer_register(0, deferred_stop, L("Speicher voll", "Storage full"));
   }
 }
 
 static void capture_stopped(MicCaptureStopReason reason, void *ctx) {
   // Called only when the system ended capture (focus lost, dictation, permission).
-  if (s_recording) finish_recording(false, "Mikrofon unterbrochen");
+  if (s_recording) finish_recording(false, L("Mikrofon unterbrochen", "Microphone interrupted"));
 }
 
 static void finish_recording(bool stop_mic, const char *why) {
@@ -441,7 +448,7 @@ static void finish_recording(bool stop_mic, const char *why) {
   }
   vibes_short_pulse();
   uint32_t ms = s_cur_rec.nblocks * 60;
-  set_status("Gespeichert: %lu.%lu s%s%s", (unsigned long)(ms / 1000), (unsigned long)((ms / 100) % 10),
+  set_status(L("Gespeichert: %lu.%lu s%s%s", "Saved: %lu.%lu s%s%s"), (unsigned long)(ms / 1000), (unsigned long)((ms / 100) % 10),
              why ? "\n" : "", why ? why : "");
   // There is no background app: the watch can only send while this app is open, so send at once.
   if (s_cur_rec.nblocks > 0) app_timer_register(AUTO_SEND_MS, auto_sync_cb, NULL);
@@ -457,8 +464,8 @@ static void start_recording(void) {
     s_sync_active = false;
     s_waiting_done = false;
   }
-  if (s_sync_active || s_deleting) { set_status("Sync läuft – bitte warten"); return; }
-  if (pending_blocks() >= capacity_blocks()) { set_status("Speicher voll – erst senden (UP)"); return; }
+  if (s_sync_active || s_deleting) { set_status(L("Sync läuft – bitte warten", "Sending – please wait")); return; }
+  if (pending_blocks() >= capacity_blocks()) { set_status(L("Speicher voll – erst senden (UP)", "Storage full – send first (UP)")); return; }
   s_cur_id = s_meta.next_rec;
   s_cur_rec = (Rec){ .first_block = next_free_block(), .nblocks = 0, .start_time = (uint32_t)time(NULL) };
   s_enc = (AdpcmState){ 0, 0 };
@@ -478,11 +485,11 @@ static void start_recording(void) {
     s_meta.next_rec--;
     meta_save();
     switch (r) {
-      case MicCaptureStartErrPermissionDenied: set_status("Mikro in der Pebble-App erlauben"); break;
-      case MicCaptureStartErrBusy: set_status("Mikro belegt"); break;
-      case MicCaptureStartErrNotForeground: set_status("App nicht im Vordergrund"); break;
-      case MicCaptureStartErrNoMemory: set_status("Zu wenig RAM"); break;
-      default: set_status("Mikro-Fehler %d", (int)r); break;
+      case MicCaptureStartErrPermissionDenied: set_status(L("Mikro in der Pebble-App erlauben", "Allow the microphone in the Pebble app")); break;
+      case MicCaptureStartErrBusy: set_status(L("Mikro belegt", "Microphone busy")); break;
+      case MicCaptureStartErrNotForeground: set_status(L("App nicht im Vordergrund", "App not in the foreground")); break;
+      case MicCaptureStartErrNoMemory: set_status(L("Zu wenig RAM", "Not enough RAM")); break;
+      default: set_status(L("Mikro-Fehler %d", "Microphone error %d"), (int)r); break;
     }
     return;
   }
@@ -523,7 +530,7 @@ static void del_tick(void *ctx) {
       app_timer_register(5, del_tick, NULL);
     } else {
       s_wipe = false;
-      set_status("Alles gelöscht");
+      set_status(L("Alles gelöscht", "All deleted"));
     }
     return;
   }
@@ -557,7 +564,7 @@ static void sync_fail(const char *why) {
   s_waiting_done = false;
   s_asking = false;
   vibes_double_pulse();
-  set_status("Senden fehlgeschlagen:\n%s\n(neuer Versuch in 30 s)", why);
+  set_status(L("Senden fehlgeschlagen:\n%s\n(neuer Versuch in 30 s)", "Sending failed:\n%s\n(retry in 30 s)"), why);
   light_hold(30000);                                          // read the reason
   schedule_retry();
 }
@@ -583,10 +590,10 @@ static void await_phone(void) {
     light_hold(20000);                                       // station and, once there, the text
     s_done_timer = app_timer_register(TEXT_TIMEOUT_MS, done_timeout, NULL);
   } else if (s_got_wait) {
-    set_status("Aufnahme ist beim\nTelefon. Warte auf\nText vom Telefon…");
+    set_status(L("Aufnahme ist beim\nTelefon. Warte auf\nText vom Telefon…", "Recording is on the\nphone. Waiting for\nthe text…"));
     s_done_timer = app_timer_register(TEXT_TIMEOUT_MS, done_timeout, NULL);
   } else {
-    set_status("Aufnahme ans Telefon\ngesendet. Warte auf\nAntwort vom Telefon…");
+    set_status(L("Aufnahme ans Telefon\ngesendet. Warte auf\nAntwort vom Telefon…", "Recording sent to the\nphone. Waiting for\nthe phone…"));
     s_done_timer = app_timer_register(DONE_TIMEOUT_MS, done_timeout, NULL);
   }
 }
@@ -605,7 +612,7 @@ static void send_next(void) {
     }
   }
   DictionaryIterator *it;
-  if (app_message_outbox_begin(&it) != APP_MSG_OK) { sync_fail("Telefon nicht erreichbar"); return; }
+  if (app_message_outbox_begin(&it) != APP_MSG_OK) { sync_fail(L("Telefon nicht erreichbar", "Phone not reachable")); return; }
   dict_write_int32(it, MESSAGE_KEY_TYPE, MSG_DATA);
   dict_write_int32(it, MESSAGE_KEY_REC, (int32_t)s_sync_id);
   dict_write_int32(it, MESSAGE_KEY_SEQ, (int32_t)s_sync_seq);
@@ -614,18 +621,18 @@ static void send_next(void) {
   dict_write_data(it, MESSAGE_KEY_DATA, s_tx, (uint16_t)(n * BLOCK_SIZE));
   dict_write_end(it);
   s_msg_blocks = n;
-  if (app_message_outbox_send() != APP_MSG_OK) sync_fail("Senden nicht möglich");
+  if (app_message_outbox_send() != APP_MSG_OK) sync_fail(L("Senden nicht möglich", "Cannot send"));
 }
 
 static void done_timeout(void *ctx) {
   s_done_timer = NULL;
-  if (s_sync_active && s_waiting_done) sync_fail(s_asking ? "Telefon antwortet nicht\n(Pebble-App offen?)" : "Keine Antwort vom Telefon\n(Pebble-App offen?)");
+  if (s_sync_active && s_waiting_done) sync_fail(s_asking ? L("Telefon antwortet nicht\n(Pebble-App offen?)", "Phone not answering\n(Pebble app open?)") : L("Keine Antwort vom Telefon\n(Pebble-App offen?)", "No answer from the phone\n(Pebble app open?)"));
 }
 
 // The phone accepted this recording earlier: ask for its state instead of sending the audio again.
 static void ask_phone(void) {
   DictionaryIterator *it;
-  if (app_message_outbox_begin(&it) != APP_MSG_OK) { sync_fail("Telefon nicht erreichbar"); return; }
+  if (app_message_outbox_begin(&it) != APP_MSG_OK) { sync_fail(L("Telefon nicht erreichbar", "Phone not reachable")); return; }
   dict_write_int32(it, MESSAGE_KEY_TYPE, MSG_ASK);
   dict_write_int32(it, MESSAGE_KEY_REC, (int32_t)s_sync_id);
   dict_write_int32(it, MESSAGE_KEY_TS, (int32_t)s_sync_rec.start_time);
@@ -633,10 +640,10 @@ static void ask_phone(void) {
   s_asking = true;
   s_msg_blocks = 0;
   s_waiting_done = true;
-  set_status("Aufnahme liegt beim\nTelefon. Frage nach…");
+  set_status(L("Aufnahme liegt beim\nTelefon. Frage nach…", "Recording is on the\nphone. Asking…"));
   if (s_done_timer) app_timer_cancel(s_done_timer);
   s_done_timer = app_timer_register(DONE_TIMEOUT_MS, done_timeout, NULL);
-  if (app_message_outbox_send() != APP_MSG_OK) sync_fail("Senden nicht möglich");
+  if (app_message_outbox_send() != APP_MSG_OK) sync_fail(L("Senden nicht möglich", "Cannot send"));
 }
 
 static void sync_next_record(void) {
@@ -670,20 +677,20 @@ static void sync_finish(void) {
     light_hold(40000);
     return;
   }
-  set_status("Gesendet: %lu Aufn.\n%lu KB in %lu.%lu s",
+  set_status(L("Gesendet: %lu Aufn.\n%lu KB in %lu.%lu s", "Sent: %lu rec.\n%lu KB in %lu.%lu s"),
              (unsigned long)s_sync_count, (unsigned long)(s_sync_bytes / 1024),
              (unsigned long)(ms / 1000), (unsigned long)((ms / 100) % 10));
 }
 
 static void sync_start(void) {
   if (s_quick_pending || s_recording || s_sync_active || s_deleting) return;
-  if (s_meta.first_rec >= s_meta.next_rec) { set_status("Nichts zu senden"); return; }
+  if (s_meta.first_rec >= s_meta.next_rec) { set_status(L("Nichts zu senden", "Nothing to send")); return; }
   s_sync_active = true;
   s_sync_count = 0;
   s_sync_bytes = 0;
   s_last_text[0] = 0;
   s_sync_t0_ms = now_ms();
-  set_status("Sende ans Telefon…");
+  set_status(L("Sende ans Telefon…", "Sending to the phone…"));
   sync_next_record();
 }
 
@@ -693,7 +700,7 @@ static void outbox_sent(DictionaryIterator *it, void *ctx) {
   s_sync_seq += s_msg_blocks;
   s_sync_bytes += s_msg_blocks * BLOCK_SIZE;
   if (s_sync_seq < s_sync_rec.nblocks) {
-    set_status("Sende ans Telefon %lu/%lu\n(%lu%%)\n%s", (unsigned long)(s_sync_id - s_meta.first_rec + 1),
+    set_status(L("Sende ans Telefon %lu/%lu\n(%lu%%)\n%s", "Sending to the phone %lu/%lu\n(%lu%%)\n%s"), (unsigned long)(s_sync_id - s_meta.first_rec + 1),
                (unsigned long)(s_meta.next_rec - s_meta.first_rec),
                (unsigned long)(s_sync_seq * 100 / s_sync_rec.nblocks), s_dest);
     send_next();
@@ -703,7 +710,7 @@ static void outbox_sent(DictionaryIterator *it, void *ctx) {
 }
 
 static void outbox_failed(DictionaryIterator *it, AppMessageResult reason, void *ctx) {
-  if (s_sync_active) sync_fail("Übertragung abgebrochen");
+  if (s_sync_active) sync_fail(L("Übertragung abgebrochen", "Transfer aborted"));
 }
 
 static void auto_sync_cb(void *ctx) { sync_start(); }
@@ -798,13 +805,13 @@ static void inbox_received(DictionaryIterator *it, void *ctx) {
       s_waiting_done = false;
       if (s_done_timer) { app_timer_cancel(s_done_timer); s_done_timer = NULL; }
       s_sync_seq = 0;
-      set_status("Telefon kennt die\nAufnahme nicht.\nSende erneut…");
+      set_status(L("Telefon kennt die\nAufnahme nicht.\nSende erneut…", "Phone does not know\nthe recording.\nSending again…"));
       send_next();
       break;
     }
     case MSG_FAIL: {
       Tuple *i = dict_find(it, MESSAGE_KEY_INFO);
-      if (s_sync_active) sync_fail(i ? i->value->cstring : "Upload fehlgeschlagen");
+      if (s_sync_active) sync_fail(i ? i->value->cstring : L("Upload fehlgeschlagen", "Upload failed"));
       break;
     }
   }
@@ -833,12 +840,12 @@ static void hist_detail_str(unsigned d, char *out, size_t cap) {
   if (d >= 100 && d <= 599) { snprintf(out, cap, "HTTP %u", d); return; }
   switch (d) {
     case 0: break;
-    case 1001: w = "Netzwerkfehler"; break;
-    case 1002: w = "Zeitüberschreitung"; break;
-    case 1003: w = "keine Berechtigung"; break;
-    case 1004: w = "nicht verfügbar"; break;
-    case 1005: w = "keine Antwort"; break;
-    default: w = "Fehler"; break;
+    case 1001: w = L("Netzwerkfehler", "Network error"); break;
+    case 1002: w = L("Zeitüberschreitung", "Timeout"); break;
+    case 1003: w = L("keine Berechtigung", "no permission"); break;
+    case 1004: w = L("nicht verfügbar", "not available"); break;
+    case 1005: w = L("keine Antwort", "no reply"); break;
+    default: w = L("Fehler", "Error"); break;
   }
   snprintf(out, cap, "%s", w);
 }
@@ -876,7 +883,7 @@ static const char *hist_marker(const Hist *h) {
   bool pend = false, any = false;
   for (int t = 0; t < NTARGETS; t++) {
     unsigned st = hs_get(h, t);
-    if (st == HS_FAIL) return "Fehler";
+    if (st == HS_FAIL) return L("Fehler", "Error");
     if (st == HS_PEND) pend = true;
     if (st != HS_OFF) any = true;
   }
@@ -898,7 +905,7 @@ static void hist_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void
   int inset = PBL_IF_ROUND_ELSE(16, 4);
   graphics_context_set_text_color(ctx, menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack);
   if (!s_nrows) {
-    graphics_draw_text(ctx, "Noch keine Aufnahmen", fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(inset, 10, b.size.w - 2 * inset, 24),
+    graphics_draw_text(ctx, L("Noch keine Aufnahmen", "No recordings yet"), fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(inset, 10, b.size.w - 2 * inset, 24),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, FLOW);
     return;
   }
@@ -909,7 +916,7 @@ static void hist_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void
                      GRect(inset, 0, b.size.w - 2 * inset - 48, 22), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, FLOW);
   graphics_draw_text(ctx, hist_marker(&r->h), fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                      GRect(b.size.w - inset - 52, 4, 52, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, FLOW);
-  graphics_draw_text(ctx, r->snip[0] ? r->snip : "(kein Text)", fonts_get_system_font(FONT_KEY_GOTHIC_14),
+  graphics_draw_text(ctx, r->snip[0] ? r->snip : L("(kein Text)", "(no text)"), fonts_get_system_font(FONT_KEY_GOTHIC_14),
                      GRect(inset, 22, b.size.w - 2 * inset, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, FLOW);
 }
 
@@ -917,23 +924,23 @@ static void hist_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void
 static void hd_build(const Hist *h) {
   s_hd_id = h->id;
   if (h->tlen) hist_read_text(h, s_hd_txt, sizeof(s_hd_txt));
-  else snprintf(s_hd_txt, sizeof(s_hd_txt), "%s", hs_get(h, 0) == HS_OFF ? "(nur Audio, kein Text)" : "(noch kein Text)");
+  else snprintf(s_hd_txt, sizeof(s_hd_txt), "%s", hs_get(h, 0) == HS_OFF ? L("(nur Audio, kein Text)", "(audio only, no text)") : L("(noch kein Text)", "(no text yet)"));
   size_t n = 0, cap = sizeof(s_hd_st);
   char tm[24], dt[24];
   s_hd_st[0] = 0;
   hist_time_str(h->ts, true, tm, sizeof(tm));
-  n += (size_t)snprintf(s_hd_st + n, cap - n, "Aufgenommen %s\n", tm);
+  n += (size_t)snprintf(s_hd_st + n, cap - n, L("Aufgenommen %s\n", "Recorded %s\n"), tm);
   for (int t = 0; t < NTARGETS && n < cap; t++) {
     unsigned st = hs_get(h, t);
     if (st == HS_OFF) continue;
     if (st == HS_PEND) {
-      n += (size_t)snprintf(s_hd_st + n, cap - n, "%s: wartet…\n", s_target_name[t]);
+      n += (size_t)snprintf(s_hd_st + n, cap - n, L("%s: wartet…\n", "%s: waiting…\n"), target_name(t));
       continue;
     }
     hist_time_str(h->ts + (uint32_t)h->off5[t] * 5u, false, tm, sizeof(tm));
     hist_detail_str(h->det[t], dt, sizeof(dt));
-    if (st == HS_OK) n += (size_t)snprintf(s_hd_st + n, cap - n, "%s: ok %s%s%s%s\n", s_target_name[t], tm, dt[0] ? " (" : "", dt, dt[0] ? ")" : "");
-    else n += (size_t)snprintf(s_hd_st + n, cap - n, "%s: FEHLER %s\n   %s\n", s_target_name[t], tm, dt[0] ? dt : "unbekannt");
+    if (st == HS_OK) n += (size_t)snprintf(s_hd_st + n, cap - n, "%s: ok %s%s%s%s\n", target_name(t), tm, dt[0] ? " (" : "", dt, dt[0] ? ")" : "");
+    else n += (size_t)snprintf(s_hd_st + n, cap - n, L("%s: FEHLER %s\n   %s\n", "%s: FAILED %s\n   %s\n"), target_name(t), tm, dt[0] ? dt : L("unbekannt", "unknown"));
     if (n >= cap) n = cap - 1;
   }
 }
@@ -1040,9 +1047,9 @@ static void down_click(ClickRecognizerRef r, void *c) {
 }
 static void down_long(ClickRecognizerRef r, void *c) {
   if (s_recording || s_sync_active || s_deleting) return;
-  if (s_meta.first_rec >= s_meta.next_rec) { set_status("Nichts zu löschen"); return; }
+  if (s_meta.first_rec >= s_meta.next_rec) { set_status(L("Nichts zu löschen", "Nothing to delete")); return; }
   s_wipe = true;
-  set_status("Lösche alles…");
+  set_status(L("Lösche alles…", "Deleting all…"));
   begin_delete(s_meta.first_rec);
   start_delete_ticks();
 }
@@ -1070,7 +1077,7 @@ static void window_load(Window *w) {
   s_info_layer = make_text(root, fonts_get_system_font(FONT_KEY_GOTHIC_18), GTextAlignmentCenter);
   text_layer_set_text(s_title_layer, "Wrist01");
   layout();
-  strcpy(s_status, "SELECT: Aufnahme\nUP: senden\nDOWN: Verlauf");
+  strcpy(s_status, L("SELECT: Aufnahme\nUP: senden\nDOWN: Verlauf", "SELECT: record\nUP: send\nDOWN: history"));
   ui_refresh();
 }
 
@@ -1109,6 +1116,8 @@ static void hist_demo(void) {
 #endif
 
 static void init(void) {
+  const char *loc = i18n_get_system_locale();
+  s_de = loc && loc[0] == 'd' && loc[1] == 'e';
   meta_load();
 #ifdef HIST_DEMO
   hist_demo();
