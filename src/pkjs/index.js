@@ -22,7 +22,9 @@ var POLL_DELAYS = [1500, 2000, 3000, 4000, 5000, 8000, 10000];
 var POLL_MAX_MS = 90 * 1000;       // normally ready in well under 30 s; the watch retries after a failure
 var NOTES_PLUGIN = '00000000-0000-0000-0002-000000000003';
 
-var MSG_DATA = 1, MSG_DONE = 2, MSG_FAIL = 3, MSG_READY = 5, MSG_WAIT = 6, MSG_ASK = 7, MSG_NEED = 8, MSG_STATE = 9, MSG_DEST = 10, MSG_CONFIG = 11;
+var MSG_DATA = 1, MSG_DONE = 2, MSG_FAIL = 3, MSG_READY = 5, MSG_WAIT = 6, MSG_ASK = 7, MSG_NEED = 8, MSG_STATE = 9, MSG_DEST = 10, MSG_CONFIG = 11, MSG_HIST = 12;
+var EP_TR = 0, EP_TL = 1, EP_IX = 2, EP_NC = 3, EP_WH = 4;   // the targets in the watch's history
+var HS_PEND = 1, HS_OK = 2, HS_FAIL = 3;
 var DEFAULT_MAX_SECONDS = 20, MIN_MAX_SECONDS = 5, MAX_MAX_SECONDS = 120;
 var NOTE_TIMEOUT_MS = 40000;   // how long the Pebble app may take to create an Index note (a permission prompt blocks it)
 var NEED_AUDIO = 'NEED_AUDIO';   // internal: the audio is needed again, the watch has to send it
@@ -275,6 +277,7 @@ function settingsPage(s) {
     field('whs', 'Signatur-Geheimnis', s.webhookSecret, 'password', 'Leer = nicht signieren. Sonst X-Index-Signature (HMAC-SHA256) wie bei Index.') +
     '<label><input type="checkbox" id="wha"' + (s.webhookAudio ? ' checked' : '') + '> Audio mitsenden</label>' +
     '<label><input type="checkbox" id="show"> Geheime Felder anzeigen</label>' +
+    '<label><input type="checkbox" id="clh"> Verlauf auf der Uhr l\u00f6schen (beim Speichern)</label>' +
     '<button id="save">Speichern</button>' +
     '<script>function v(i){return document.getElementById(i).value.trim()}' +
     'document.getElementById("show").onchange=function(){var t=this.checked?"text":"password";' +
@@ -283,7 +286,7 @@ function settingsPage(s) {
     'var l=[].map.call(document.querySelectorAll("input[name=lang]:checked"),function(e){return e.value});' +
     'var r={useService:document.getElementById("use").checked,serviceUrl:v("url").replace(/\\/+$/,""),token:v("tok"),languages:l,indexNote:document.getElementById("note").checked,noteTime:document.getElementById("ntime").checked,timeline:document.getElementById("tl").checked,' +
     'nextcloudUrl:v("nc"),webhookUrl:v("wh"),webhookHeaderName:v("whn"),webhookHeaderValue:v("whv"),webhookSecret:v("whs"),' +
-    'webhookAudio:document.getElementById("wha").checked,maxSeconds:v("max"),quickStart:document.getElementById("quick").checked};' +
+    'webhookAudio:document.getElementById("wha").checked,maxSeconds:v("max"),quickStart:document.getElementById("quick").checked,clearHistory:document.getElementById("clh").checked};' +
     'location.href="pebblejs://close#"+encodeURIComponent(JSON.stringify(r));};</script></body></html>';
 }
 
@@ -307,6 +310,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
     };
     localStorage.setItem('settings', JSON.stringify(s));
     sendConfig();
+    if (r.clearHistory) histSend(0, 0, 7, 0);       // wipe the history kept on the watch
     sendToWatch({ TYPE: MSG_READY });              // new settings: let the watch retry right away
   } catch (err) { console.log('bad settings: ' + err); }
 });
@@ -343,6 +347,61 @@ function http(method, url, headers, body, timeout, cb) {
   x.onerror = function () { cb('Netzwerkfehler'); };
   x.ontimeout = function () { cb('Timeout'); };
   if (body === undefined) x.send(); else x.send(body);
+}
+
+// ------------------------------------------------------------------ history ----
+// The watch keeps a short history (text and how each target answered). It is told in small messages; whatever the
+// phone says about a recording is kept there, so nothing is stored on the phone.
+// What went wrong, as the small number the watch keeps: an HTTP status, or 1000 and up.
+function errDetail(err) {
+  var s = String(err || '');
+  var h = /(?:HTTP |[A-Za-z] )([1-5]\d\d)\b/.exec(s);
+  if (h) return +h[1];
+  if (/Netzwerk/i.test(s)) return 1001;
+  if (/Timeout|Zeit/i.test(s)) return 1002;
+  if (/Berechtigung|abgelehnt/i.test(s)) return 1003;
+  if (/nicht verf|gibt es in dieser/i.test(s)) return 1004;
+  if (/antwortet nicht|keine Antwort/i.test(s)) return 1005;
+  return 1099;
+}
+
+// At most max bytes of UTF-8, never cutting a character in two.
+function cutUtf8(s, max) {
+  var n = 0, i = 0;
+  s = String(s || '');
+  while (i < s.length) {
+    var c = s.charCodeAt(i), pair = c >= 0xD800 && c < 0xDC00 && i + 1 < s.length;
+    var b = pair ? 4 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+    if (n + b > max) break;
+    n += b;
+    i += pair ? 2 : 1;
+  }
+  return s.slice(0, i);
+}
+
+// op 0-4: result of a target (state | detail << 2), 5: the text, 6: the targets in use (bit mask), 7: clear the history.
+function histSend(rec, ts, op, total, info) {
+  var m = { TYPE: MSG_HIST, REC: rec, SEQ: op, TOTAL: total || 0, TS: ts || 0 };
+  if (info !== undefined) m.INFO = info;
+  sendToWatch(m);
+}
+function histTarget(rec, ts, ep, state, detail) { histSend(rec, ts, ep, state | ((detail || 0) << 2)); }
+function histText(rec, ts, text) { histSend(rec, ts, 5, 0, cutUtf8(text, 480)); }
+
+// Which targets this recording goes to; what is done already (an earlier attempt) is reported as done.
+function histPlan(rec, ts, st, useService, d) {
+  var mask = 0;
+  if (useService) mask |= 1 << EP_TR;
+  if (useService && st.timeline) mask |= 1 << EP_TL;
+  if (useService && st.indexNote) mask |= 1 << EP_IX;
+  if (st.nextcloudUrl) mask |= 1 << EP_NC;
+  if (st.webhookUrl && (useService || st.webhookAudio)) mask |= 1 << EP_WH;
+  histSend(rec, ts, 6, mask);
+  if (useService && d.text !== null) { histTarget(rec, ts, EP_TR, HS_OK); histText(rec, ts, d.text); }
+  if (d.done.pin) histTarget(rec, ts, EP_TL, HS_OK);
+  if (d.done.note) histTarget(rec, ts, EP_IX, HS_OK);
+  if (d.done.audio) histTarget(rec, ts, EP_NC, HS_OK);
+  if (d.done.hook) histTarget(rec, ts, EP_WH, HS_OK);
 }
 
 // A message can be refused while the watch is busy: try again a few times.
@@ -464,7 +523,7 @@ function uploadAudio(st, id, ts, blocks, cb) {
   http('PUT', url, { 'Authorization': 'Basic ' + b64(m[2] + ':'), 'X-Requested-With': 'XMLHttpRequest',
                      'Content-Type': 'audio/wav' }, buildWav(blocks).buffer, 60000, function (err, status) {
     if (err) return cb('Nextcloud: ' + err);
-    if (status >= 200 && status < 300) return cb(null);
+    if (status >= 200 && status < 300) return cb(null, status);
     cb('Nextcloud ' + status);
   });
 }
@@ -590,7 +649,7 @@ function sendWebhook(st, id, ts, text, language, blocks, cb) {
   }
   http('POST', st.webhookUrl, h, body.buffer, 60000, function (err, status) {
     if (err) return cb('Webhook: ' + err);
-    if (status >= 200 && status < 300) return cb(null);
+    if (status >= 200 && status < 300) return cb(null, status);
     cb('Webhook ' + status);
   });
 }
@@ -610,7 +669,11 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
   // and the watch is told in the end instead of holding the recording back forever.
   if (d.text && st.timeline && !d.done.pin) steps.push(['pin', function (cb) {
     phase(rec, 'Telefon legt Text\nin die Timeline…\n' + shortText(d.text));
-    putPin(id, ts, d.text, function (err) { if (err) { warn = err; console.log('timeline skipped: ' + err); } cb(null); });
+    putPin(id, ts, d.text, function (err) {
+      if (err) { warn = err; console.log('timeline skipped: ' + err); }
+      histTarget(rec, ts, EP_TL, err ? HS_FAIL : HS_OK, err ? errDetail(err) : 0);
+      cb(null);
+    });
   }]);
   if (d.text && st.indexNote && !d.done.note) steps.push(['note', function (cb) {
     phase(rec, 'Telefon schreibt\nNotiz in Index…\n' + shortText(d.text));
@@ -626,13 +689,21 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
     }, NOTE_TIMEOUT_MS);
     writeNote(text, function (err) {
       clearTimeout(timer);
-      if (answered) { if (!err) { d.done.note = 1; putDelivered(id, d); } return; }
+      if (answered) { if (!err) { d.done.note = 1; putDelivered(id, d); histTarget(rec, ts, EP_IX, HS_OK); } return; }
       answered = true;
       cb(err);
     });
   }]);
   if (st.webhookUrl && !d.done.hook && (d.text || (textless && st.webhookAudio))) {
     steps.push(['hook', function (cb) { phase(rec, 'Telefon sendet\nan Webhook…' + (d.text ? '\n' + shortText(d.text) : '')); sendWebhook(st, id, ts, d.text, d.language, blocks, cb); }]);
+  }
+  // Targets that have nothing to do (no text, e.g. only silence) are not waiting.
+  var has = {};
+  steps.forEach(function (stp) { has[stp[0]] = 1; });
+  if (!d.text) {
+    if (st.timeline && !has.pin && !d.done.pin) histTarget(rec, ts, EP_TL, 0, 0);
+    if (st.indexNote && !has.note && !d.done.note) histTarget(rec, ts, EP_IX, 0, 0);
+    if (st.webhookUrl && !has.hook && !d.done.hook) histTarget(rec, ts, EP_WH, 0, 0);
   }
   (function next(i) {
     if (i >= steps.length) {
@@ -641,7 +712,9 @@ function deliver(st, id, ts, d, blocks, rec, textless) {
       console.log('recording ' + id + ' delivered');
       return;
     }
-    steps[i][1](function (err) {
+    steps[i][1](function (err, status) {
+      var ep = steps[i][0] === 'note' ? EP_IX : steps[i][0] === 'hook' ? EP_WH : -1;
+      if (ep >= 0) histTarget(rec, ts, ep, err ? HS_FAIL : HS_OK, err ? errDetail(err) : (status || 0));
       if (err) { delete processing[id]; return fail(rec, err + (d.text ? '\n' + shortText(d.text) : '')); }   // the text stays visible
       d.done[steps[i][0]] = 1;
       putDelivered(id, d);
@@ -663,6 +736,7 @@ function processRecording(rec, ts, blocks) {
   processing[id] = true;
   if (useService) sendToWatch({ TYPE: MSG_WAIT, REC: rec });   // the phone has the whole recording: the watch just waits for the text
   var d = getDelivered(id);
+  histPlan(rec, ts, st, useService, d);
 
   function afterAudio() {
     if (!useService) { d.text = ''; return deliver(st, id, ts, d, blocks, rec, true); }
@@ -670,17 +744,20 @@ function processRecording(rec, ts, blocks) {
     phase(rec, blocks ? 'Telefon sendet an\nTranskription…' : 'Telefon fragt\nTranskription nach Text…');
     transcribe(st, id, blocks, d, function () { phase(rec, 'Telefon wartet auf\nText der Transkription…'); }, function (err, text, language) {
       if (err === NEED_AUDIO) { delete processing[id]; sendToWatch({ TYPE: MSG_NEED, REC: rec }); return; }
-      if (err) { delete processing[id]; return fail(rec, err); }
+      if (err) { delete processing[id]; histTarget(rec, ts, EP_TR, HS_FAIL, errDetail(err)); return fail(rec, err); }
       d.text = text; d.language = language;
       putDelivered(id, d);
+      histTarget(rec, ts, EP_TR, HS_OK);
+      histText(rec, ts, text);
       deliver(st, id, ts, d, blocks, rec);
     });
   }
 
   if (st.nextcloudUrl && !d.done.audio) {
     phase(rec, 'Telefon lädt Audio\nin Nextcloud hoch…');
-    uploadAudio(st, id, ts, blocks, function (err) {
-      if (err) { delete processing[id]; return fail(rec, err); }
+    uploadAudio(st, id, ts, blocks, function (err, status) {
+      if (err) { delete processing[id]; histTarget(rec, ts, EP_NC, HS_FAIL, errDetail(err)); return fail(rec, err); }
+      histTarget(rec, ts, EP_NC, HS_OK, status || 0);
       d.done.audio = 1;
       putDelivered(id, d);
       afterAudio();
@@ -740,5 +817,6 @@ Pebble.addEventListener('appmessage', function (e) {
 // Lets the Node test harness (test/) reach the helpers; harmless inside the Pebble app.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+  errDetail: errDetail, cutUtf8: cutUtf8,
   noteStamp: noteStamp, sha256: sha256, hmacSha256: hmacSha256, hex: hex, utf8: utf8, buildWav: buildWav };
 }

@@ -22,6 +22,11 @@ Wrist01 is an independent app. It is not made by, endorsed by or affiliated with
 4. The watch deletes the audio only after everything is delivered. If the phone does not know a recording, the watch
    sends it again.
 
+**History:** press DOWN to see the last 10 recordings. The detail view shows the text first and, below it, how each
+target answered (done, waiting or failed, the time and the HTTP status). The history is kept compactly on the watch
+(a 32-byte header and the text per recording, no JSON) and never contains audio. "Clear history on the watch" is
+in the settings.
+
 Start it from Quick Launch and it records at once. The longest recording is a setting (default 20 s).
 
 ## Settings

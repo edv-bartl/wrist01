@@ -122,6 +122,29 @@ function sendRecording(rec) {
   check(toWatch.filter(m => m.TYPE === 9).every(m => /^Telefon /.test(m.INFO)), 'jede Station sagt, dass das Telefon etwas tut');
   check(['Nextcloud', 'Transkription', 'Timeline', 'Index', 'Webhook'].every(x => phases.includes(x)), 'Uhr erfährt Nextcloud, Transkription, Timeline, Index und Webhook');
   check(lastMsg().TYPE === 2 && lastMsg().REC === 7, 'DONE für Aufnahme 7');
+  {
+    // The watch keeps a history: which targets, and how each one answered (MSG_HIST = 12; SEQ 0-4 target, 5 text, 6 plan).
+    const hist = toWatch.filter(m => m.TYPE === 12 && m.REC === 7);
+    const plan = hist.find(m => m.SEQ === 6), textMsg = hist.find(m => m.SEQ === 5);
+    const res = ep => hist.filter(m => m.SEQ === ep).map(m => ({ state: m.TOTAL & 3, detail: m.TOTAL >> 2 }));
+    check(plan && plan.TOTAL === 0x1f, 'Verlauf: Plan nennt alle fünf Ziele (Maske ' + (plan && plan.TOTAL) + ')');
+    check(hist.every(m => m.TS === ts), 'Verlauf: jede Nachricht trägt die Aufnahmezeit');
+    check(textMsg && textMsg.INFO && notes[0].args.text.endsWith(textMsg.INFO.trim()), 'Verlauf: der Text kommt an die Uhr (' + (textMsg && textMsg.INFO.length) + ' Zeichen)');
+    check(res(0).some(r => r.state === 2), 'Verlauf: Transkription ok');
+    check(res(1).some(r => r.state === 2), 'Verlauf: Timeline ok');
+    check(res(2).some(r => r.state === 2), 'Verlauf: Index ok');
+    check(res(3).some(r => r.state === 2 && r.detail === 201), 'Verlauf: Nextcloud ok mit HTTP 201');
+    check(res(4).some(r => r.state === 2 && r.detail === 201), 'Verlauf: Webhook ok mit HTTP 201');
+    check(hist.indexOf(plan) < hist.findIndex(m => m.SEQ === 4), 'Verlauf: Plan vor dem Ergebnis');
+    check(!hist.some(m => m.TOTAL !== undefined && m.SEQ <= 4 && (m.TOTAL & 3) === 3), 'Verlauf: kein Ziel als Fehler gemeldet');
+    // helpers
+    check(lib.errDetail('Webhook 404') === 404 && lib.errDetail('Nextcloud 507') === 507 && lib.errDetail('Timeline: HTTP 500') === 500, 'errDetail: HTTP-Status');
+    check(lib.errDetail('Webhook: Netzwerkfehler') === 1001 && lib.errDetail('Webhook: Timeout') === 1002, 'errDetail: Netzwerk und Timeout');
+    check(lib.errDetail('Index: keine Berechtigung (Pebble-App, Wrist01)') === 1003 && lib.errDetail('Index antwortet nicht (Berechtigung?)') === 1003, 'errDetail: Berechtigung');
+    check(lib.errDetail('etwas anderes') === 1099, 'errDetail: sonstiger Fehler');
+    check(lib.cutUtf8('abc', 10) === 'abc' && lib.cutUtf8('\u00e4\u00e4\u00e4', 5) === '\u00e4\u00e4' && lib.cutUtf8('a\u20acb', 3) === 'a', 'cutUtf8 schneidet kein Zeichen entzwei');
+    check(lib.cutUtf8('x'.repeat(600), 480).length === 480 && Buffer.byteLength(lib.cutUtf8('\u00fc'.repeat(300), 480)) === 480, 'cutUtf8: höchstens 480 Byte');
+  }
   check(notes.length === 1 && notes[0].action === 'create_note' && notes[0].args.text.length > 0, 'Index-Notiz: "' + (notes[0] && notes[0].args.text) + '"');
   check(pins.length === 1 && pins[0].method === 'LOCAL' && pins[0].url === 'local:wrist01-' + ts + '-7', 'Timeline: genau ein lokaler Pin (Pebble.insertTimelinePin) mit stabiler ID: ' + (pins[0] && pins[0].url));
   const pin = pins[0] && JSON.parse(pins[0].body);
@@ -179,6 +202,11 @@ function sendRecording(rec) {
     await waitFor(() => toWatch.slice(nF).some(m => m.TYPE === 2 || m.TYPE === 3), 120000, 'FAIL bei abgelehntem Index');
     const ff = toWatch.slice(nF).find(m => m.TYPE === 3);
     check(ff && /Index: keine Berechtigung/.test(ff.INFO) && ff.INFO.split('\n').length > 1, 'FAIL zeigt den Fehler (PERMISSION_DENIED in Worten) und den Text: "' + (ff && ff.INFO.replace(/\n/g, ' | ')) + '"');
+    {
+      const hs = toWatch.slice(nF).filter(m => m.TYPE === 12 && m.REC === 20 && m.SEQ === 2);
+      check(hs.some(m => (m.TOTAL & 3) === 3 && (m.TOTAL >> 2) === 1003), 'Verlauf: Index als Fehler gemeldet (keine Berechtigung = 1003)');
+      check(toWatch.slice(nF).some(m => m.TYPE === 12 && m.REC === 20 && m.SEQ === 5 && m.INFO && m.INFO.length > 0), 'Verlauf: der Text ist trotz des Fehlers auf der Uhr');
+    }
     store.settings = JSON.stringify(Object.assign(JSON.parse(store.settings), { webhookUrl: base + '/hook' }));
   }
 
@@ -225,6 +253,12 @@ function sendRecording(rec) {
   await waitFor(() => toWatch.slice(n0).some(m => m.TYPE === 2 || m.TYPE === 3), 180000, 'FAIL bei Webhook-Fehler');
   const last = toWatch[toWatch.length - 1];
   check(last.TYPE === 3 && /Webhook 500/.test(last.INFO), 'FAIL mit Grund: ' + last.INFO);
+  {
+    const hw = toWatch.slice(n0).filter(m => m.TYPE === 12 && m.REC === 8 && m.SEQ === 4);
+    check(hw.length > 0 && (hw[hw.length - 1].TOTAL & 3) === 3 && (hw[hw.length - 1].TOTAL >> 2) === 500, 'Verlauf: Webhook als Fehler mit HTTP 500');
+    const hn = toWatch.slice(n0).filter(m => m.TYPE === 12 && m.REC === 8 && m.SEQ === 3);
+    check(hn.some(m => (m.TOTAL & 3) === 2 && (m.TOTAL >> 2) === 201), 'Verlauf: Nextcloud trotzdem ok (201)');
+  }
   const d = JSON.parse(store.delivered)[`${ts2}-8`];
   check(d && d.text && d.done.audio === 1 && d.done.note === 1 && !d.done.hook, 'Text gemerkt, Audio und Notiz erledigt, Webhook offen');
   dest.removeAllListeners('request'); dest.on('request', hookOk);
@@ -235,6 +269,14 @@ function sendRecording(rec) {
   }
   await waitFor(() => toWatch.slice(n1).some(m => m.TYPE === 2 || m.TYPE === 3), 60000, 'DONE im zweiten Versuch');
   check(toWatch[toWatch.length - 1].TYPE === 2 && notes.length === nNotes && puts.length === nPuts && hooks.length === nHooks + 1, 'zweiter Versuch: nur der Webhook wird nachgeholt (kein 2. Upload, keine 2. Notiz), DONE');
+  {
+    const h2 = toWatch.slice(n1).filter(m => m.TYPE === 12 && m.REC === 8);
+    const plan2 = h2.find(m => m.SEQ === 6);
+    check(plan2 && plan2.TOTAL === 0x1f, 'Verlauf: zweiter Versuch meldet wieder alle Ziele');
+    check(h2.filter(m => m.SEQ === 3).some(m => (m.TOTAL & 3) === 2) && h2.filter(m => m.SEQ === 2).some(m => (m.TOTAL & 3) === 2), 'Verlauf: Erledigtes (Nextcloud, Index) wird als ok wiederholt');
+    const w2 = h2.filter(m => m.SEQ === 4);
+    check(w2.length > 0 && (w2[w2.length - 1].TOTAL & 3) === 2, 'Verlauf: Webhook jetzt ok');
+  }
 
   console.log('--- Index aus, kein anderes Ziel: Uhr behält die Aufnahme');
   {
@@ -327,7 +369,15 @@ function sendRecording(rec) {
     handlers.appmessage({ payload: { TYPE: 1, REC: 9, SEQ: seq, TOTAL: total, TS: ts3, DATA: Array.from(raw.subarray(seq * 244, (seq + n) * 244)) } });
   }
   await waitFor(() => toWatch.slice(n2).some(m => m.TYPE === 2 || m.TYPE === 3), 60000, 'DONE ohne Dienst');
-  check(toWatch.slice(n2).map(m => m.TYPE).filter(t => t !== 9 && t !== 10).join(',') === '2', 'nur DONE (kein Warten auf einen Text; Zwischenstationen und Ziele sind erlaubt)');
+  check(toWatch.slice(n2).map(m => m.TYPE).filter(t => t !== 9 && t !== 10 && t !== 12).join(',') === '2', 'nur DONE (kein Warten auf einen Text; Zwischenstationen, Ziele und Verlauf sind erlaubt)');
+  {
+    // Without the transcription service there is no text and no transcription target: the watch must not wait for one.
+    const hh = toWatch.slice(n2).filter(m => m.TYPE === 12 && m.REC === 9);
+    const pl = hh.find(m => m.SEQ === 6);
+    check(pl && pl.TOTAL === ((1 << 3) | (1 << 4)), 'Verlauf ohne Dienst: nur Nextcloud und Webhook im Plan (' + (pl && pl.TOTAL) + ')');
+    check(!hh.some(m => m.SEQ === 5), 'Verlauf ohne Dienst: kein Text');
+    check(hh.some(m => m.SEQ === 4 && (m.TOTAL & 3) === 2), 'Verlauf ohne Dienst: Webhook ok');
+  }
   check(puts.length === m0[1] + 1 && notes.length === m0[0] && hooks.length === m0[2] + 1, 'Nextcloud + Webhook, keine Index-Notiz');
   const hs = hooks[hooks.length - 1].body.toString('latin1');
   check(/name="audio"/.test(hs) && !/name="transcription"/.test(hs), 'Webhook im Modus "Recording only" (Audio, kein Text)');
