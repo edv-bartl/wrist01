@@ -141,6 +141,7 @@ static AppTimer *s_done_timer, *s_retry_timer;
 
 // delete
 static bool s_deleting, s_wipe;
+static bool s_outbox_busy;                          // a message is on its way, even if its sync was broken off
 static uint32_t s_del_id, s_del_block, s_del_end;
 
 static int64_t now_ms(void) {
@@ -457,15 +458,17 @@ static void finish_recording(bool stop_mic, const char *why) {
 static void cancel_timers(void);
 
 static void start_recording(void) {
-  // Waiting for the text must not block a new note: stop waiting, the audio stays and is sent
-  // again later (the service recognises the same recording, so nothing is done twice).
-  if (s_sync_active && s_waiting_done && !s_deleting) {
+  if (s_wipe) { set_status(L("Lösche – bitte warten", "Deleting – please wait")); return; }
+  if (pending_blocks() >= capacity_blocks()) { set_status(L("Speicher voll – erst senden (UP)", "Storage full – send first (UP)")); return; }
+  // Sending or waiting for the text must not block a new note: break off, the audio stays on the watch and is
+  // sent again later, from the start (the service recognises the same recording, so nothing is done twice).
+  // A delivered recording that is still being deleted can go on being deleted while we record.
+  if (s_sync_active) {
     cancel_timers();
     s_sync_active = false;
     s_waiting_done = false;
+    s_asking = false;
   }
-  if (s_sync_active || s_deleting) { set_status(L("Sync läuft – bitte warten", "Sending – please wait")); return; }
-  if (pending_blocks() >= capacity_blocks()) { set_status(L("Speicher voll – erst senden (UP)", "Storage full – send first (UP)")); return; }
   s_cur_id = s_meta.next_rec;
   s_cur_rec = (Rec){ .first_block = next_free_block(), .nblocks = 0, .start_time = (uint32_t)time(NULL) };
   s_enc = (AdpcmState){ 0, 0 };
@@ -622,6 +625,7 @@ static void send_next(void) {
   dict_write_end(it);
   s_msg_blocks = n;
   if (app_message_outbox_send() != APP_MSG_OK) sync_fail(L("Senden nicht möglich", "Cannot send"));
+  else s_outbox_busy = true;
 }
 
 static void done_timeout(void *ctx) {
@@ -644,6 +648,7 @@ static void ask_phone(void) {
   if (s_done_timer) app_timer_cancel(s_done_timer);
   s_done_timer = app_timer_register(DONE_TIMEOUT_MS, done_timeout, NULL);
   if (app_message_outbox_send() != APP_MSG_OK) sync_fail(L("Senden nicht möglich", "Cannot send"));
+  else s_outbox_busy = true;
 }
 
 static void sync_next_record(void) {
@@ -685,6 +690,8 @@ static void sync_finish(void) {
 static void sync_start(void) {
   if (s_quick_pending || s_recording || s_sync_active || s_deleting) return;
   if (s_meta.first_rec >= s_meta.next_rec) { set_status(L("Nichts zu senden", "Nothing to send")); return; }
+  // The last message of a broken off transfer is still under way: try again in a moment.
+  if (s_outbox_busy) { app_timer_register(AUTO_SEND_MS, auto_sync_cb, NULL); return; }
   s_sync_active = true;
   s_sync_count = 0;
   s_sync_bytes = 0;
@@ -696,6 +703,7 @@ static void sync_start(void) {
 
 // --------------------------------------------------------------- AppMessage --
 static void outbox_sent(DictionaryIterator *it, void *ctx) {
+  s_outbox_busy = false;
   if (!s_sync_active || s_asking) return;          // the question to the phone carries no audio
   s_sync_seq += s_msg_blocks;
   s_sync_bytes += s_msg_blocks * BLOCK_SIZE;
@@ -710,6 +718,7 @@ static void outbox_sent(DictionaryIterator *it, void *ctx) {
 }
 
 static void outbox_failed(DictionaryIterator *it, AppMessageResult reason, void *ctx) {
+  s_outbox_busy = false;
   if (s_sync_active) sync_fail(L("Übertragung abgebrochen", "Transfer aborted"));
 }
 

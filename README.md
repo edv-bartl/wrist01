@@ -29,7 +29,8 @@ in the settings.
 
 **Language:** the watch and the settings page show English, or German if the watch's system language is German.
 
-Start it from Quick Launch and it records at once. The longest recording is a setting (default 20 s).
+Start it from Quick Launch and it records at once. SELECT starts a new recording even while an earlier one is
+still being sent; that one is sent again afterwards. The longest recording is a setting (default 20 s).
 
 ## Settings
 
